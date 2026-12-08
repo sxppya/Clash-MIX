@@ -65,7 +65,9 @@ jobs:
             adb shell pm list packages | grep -i box >> install-boxproxy.txt || true
             adb shell cmd package resolve-activity --brief com.boxproxy.box >> install-boxproxy.txt || true
             adb shell pm grant com.boxproxy.box android.permission.POST_NOTIFICATIONS || true
-            adb shell am start -n com.boxproxy.box/.MainActivity >> install-boxproxy.txt 2>&1 || adb shell monkey -p com.boxproxy.box -c android.intent.category.LAUNCHER 1 >> install-boxproxy.txt 2>&1 || true
+            adb shell monkey -p com.boxproxy.box -c android.intent.category.LAUNCHER 1 >> install-boxproxy.txt 2>&1 || true
+            sleep 4
+            adb shell dumpsys window windows | grep -i -E 'mCurrentFocus|mFocusedApp' >> install-boxproxy.txt || true
             sleep 8
             adb exec-out screencap -p > ref-1-home.png
             adb shell uiautomator dump /sdcard/ref-home.xml && adb pull /sdcard/ref-home.xml ref-home.xml || true

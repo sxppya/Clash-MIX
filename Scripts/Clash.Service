@@ -27,23 +27,24 @@ start() {
 
     nohup "$core_path" -d "$Module_dir/Proxy" > "$log_path" 2>&1 &
 
-    for i in 1 2 3 4 5; do
-        if Core_Check && Tun_Check; then
-            break
-        fi
+    # eBPF 模式没有 TUN 设备，启动成功以核心进程存活为准（多等几秒让 eBPF 挂载完成/报错退出）
+    for i in 1 2 3 4 5 6 7 8; do
+        Core_Check || break
         sleep 1
     done
 
-    if ! Core_Check || ! Tun_Check; then
+    if ! Core_Check; then
         echo "Clash内核启动异常，请检查日志"
         return 1
     fi
 
-    # 添加规则
-    iptables -C FORWARD -i "$tun_name" -j ACCEPT 2>/dev/null || iptables -I FORWARD -i "$tun_name" -j ACCEPT
-    iptables -C FORWARD -o "$tun_name" -j ACCEPT 2>/dev/null || iptables -I FORWARD -o "$tun_name" -j ACCEPT
-    ip6tables -C FORWARD -i "$tun_name" -j ACCEPT 2>/dev/null || ip6tables -I FORWARD -i "$tun_name" -j ACCEPT
-    ip6tables -C FORWARD -o "$tun_name" -j ACCEPT 2>/dev/null || ip6tables -I FORWARD -o "$tun_name" -j ACCEPT
+    # 仅当用户切回 TUN 模式时才需要热点转发规则
+    if Tun_Check; then
+        iptables -C FORWARD -i "$tun_name" -j ACCEPT 2>/dev/null || iptables -I FORWARD -i "$tun_name" -j ACCEPT
+        iptables -C FORWARD -o "$tun_name" -j ACCEPT 2>/dev/null || iptables -I FORWARD -o "$tun_name" -j ACCEPT
+        ip6tables -C FORWARD -i "$tun_name" -j ACCEPT 2>/dev/null || ip6tables -I FORWARD -i "$tun_name" -j ACCEPT
+        ip6tables -C FORWARD -o "$tun_name" -j ACCEPT 2>/dev/null || ip6tables -I FORWARD -o "$tun_name" -j ACCEPT
+    fi
 
     echo "Clash内核已启动"
     return 0
@@ -57,21 +58,21 @@ stop() {
 
     pkill -15 -f "Clash.Core -d"
 
-    # 等待优雅退出（最多5秒）
+    # 等待优雅退出（最多5秒）；eBPF 程序随核心退出自动卸载
     for i in 1 2 3 4 5; do
-        if ! Core_Check && ! Tun_Check; then
+        if ! Core_Check; then
             break
         fi
         sleep 1
     done
 
     # 若仍未退出，强制结束
-    if Core_Check || Tun_Check; then
+    if Core_Check; then
         pkill -9 -f "Clash.Core -d"
 
         # 再等待（最多5秒）
         for i in 1 2 3 4 5; do
-            if ! Core_Check && ! Tun_Check; then
+            if ! Core_Check; then
                 break
             fi
             sleep 1
@@ -85,7 +86,7 @@ stop() {
     ip6tables -D FORWARD -o "$tun_name" -j ACCEPT 2>/dev/null
 
     # 最终判定
-    if ! Core_Check && ! Tun_Check; then
+    if ! Core_Check; then
         echo "Clash内核已停止"
         return 0
     fi

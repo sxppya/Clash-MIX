@@ -1,4 +1,4 @@
-#version：20260401
+#version：20261208
 #-----------------------------------------
 mixed-port: 7890
 mode: rule
@@ -32,8 +32,42 @@ sniffer:
   skip-domain:
     - "Mijia Cloud"
 
+# eBPF 入站（liuran001 内核）：local 捕获本机流量，shared 捕获热点(wlan2)流量
+# 与 TUN 不能同时捕获，默认关 TUN；要切回 TUN 把 tun.enable 改 true 并注释掉 listeners
+listeners:
+  - name: ebpf-in
+    type: ebpf
+    network: [tcp, udp]
+    udp-timeout: 300
+    bypass-rule-set: [cnip]
+
+    local:
+      enable: true
+      data-plane: cgroup
+      # respect_policy：被 exclude-package 放行的 App 的 DNS 也一起放行（酷安广告）
+      dns-mode: respect_policy
+      ipv6: true
+      bypass-private-address: true
+      bypass-port: []
+      exclude-package:
+        - com.coolapk.market
+
+    shared:
+      enable: true
+      interface: [wlan2]
+      allow-default-upstream: false
+      bypass-rule-set: []
+      dns-mode: hijack
+      ipv6: true
+      bypass-private-address: true
+      include-source-cidr: []
+      exclude-source-cidr: []
+      include-mac-address: []
+      exclude-mac-address: []
+      bypass-port: []
+
 tun:
-  enable: true
+  enable: false
   stack: gvisor
   device: Meta
   udp-timeout: 300
@@ -189,10 +223,18 @@ rule-providers:
 
   秋风广告规则:
     type: http
-    behavior: classical
-    format: yaml
-    path: ./rule_providers/AWAvenue-Ads-Rule-Clash.yaml
-    url: "https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/refs/heads/main/Filters/AWAvenue-Ads-Rule-Clash-Classical.yaml"
+    behavior: domain
+    format: mrs
+    path: ./rule_providers/ads.mrs
+    url: "https://raw.githubusercontent.com/sxppya/--/refs/heads/main/rule/ads.mrs"
+    interval: 86400
+
+  cnip:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    path: ./rule_providers/cnip.mrs
+    url: "https://github.com/DustinWin/ruleset_geodata/releases/download/mihomo-ruleset/cnip.mrs"
     interval: 86400
 
   中国域名:

@@ -92,4 +92,5 @@ if [ "$KSU" = true ] || [ "$KERNELPATCH" = true ]; then
   ln -sf /data/adb/modules/Clash/Proxy/WebUI "$MODPATH/webroot"
 fi
 
-chmod 777 -Rf "$MODPATH"
+chmod -R 755 "$MODPATH"
+chmod 755 "$MODPATH/Proxy/Clash.Core" "$MODPATH/Scripts/"* "$MODPATH/action.sh" "$MODPATH/service.sh" 2>/dev/null

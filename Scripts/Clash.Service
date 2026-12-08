@@ -1,6 +1,6 @@
 #!/system/bin/sh
 Module_dir="/data/adb/modules/Clash"
-sdcard_dir="/sdcard/Android/Clash"
+sdcard_dir="/sdcard/Android/sxppya"
 core_path="$Module_dir/Proxy/Clash.Core"
 log_path="$sdcard_dir/内核日志.txt"
 tun_name="Meta"
@@ -25,6 +25,7 @@ start() {
         cp -f "$log_path" "$backup_log_path"
     fi
 
+    mkdir -p "$sdcard_dir"
     nohup "$core_path" -d "$Module_dir/Proxy" > "$log_path" 2>&1 &
 
     # eBPF 模式没有 TUN 设备，启动成功以核心进程存活为准（多等几秒让 eBPF 挂载完成/报错退出）

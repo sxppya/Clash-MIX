@@ -21,7 +21,7 @@
 ## 使用
 
 1. 从 Releases 下载 `Clash-MIX-ebpf.zip`，在 KernelSU/Magisk 里刷入。
-2. 编辑 `/sdcard/Android/Clash/Clash配置.yaml` 填订阅链接，重启手机。
+2. 编辑 `/sdcard/Android/sxppya/Clash配置.yaml` 填订阅链接，重启手机。
 3. 面板：http://127.0.0.1:9090/ui
 
 ## 注意

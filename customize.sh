@@ -3,7 +3,8 @@ SKIPUNZIP=1
 # Clash MIX eBPF (sxppya fork) installer
 # 原则: 更新永不覆盖用户已填好的配置; 新模板单独放一份供对照合并。
 
-sdcard_work="/sdcard/Android/Clash"
+sdcard_work="/sdcard/Android/sxppya"
+legacy_work="/sdcard/Android/Clash"
 sdcard_parent="/sdcard/Android"
 config_name="Clash配置.yaml"
 template_name="Clash配置.yaml.新模板"
@@ -24,8 +25,25 @@ unzip -o "$ZIPFILE" -x 'META-INF/*' -d "$MODPATH" >&2 || fail "解压失败"
 [ -f "$MODPATH/Clash/$config_name" ] || fail "模块包缺少 Clash/$config_name"
 [ -f "$MODPATH/module.prop" ] || fail "模块包缺少 module.prop"
 
+# ---------- 旧路径迁移: Android/Clash -> Android/sxppya ----------
+if [ -d "$legacy_work" ]; then
+  if [ ! -e "$sdcard_work" ]; then
+    mv "$legacy_work" "$sdcard_work" 2>/dev/null && ui_print "🟩已迁移旧目录 Android/Clash -> Android/sxppya"
+  else
+    [ -s "$sdcard_work/$config_name" ] || cp -af "$legacy_work/$config_name" "$sdcard_work/$config_name" 2>/dev/null
+    cp -af "$legacy_work/内核日志.txt" "$sdcard_work/" 2>/dev/null
+    cp -af "$legacy_work/旧内核日志备份.txt" "$sdcard_work/" 2>/dev/null
+    rm -rf "$legacy_work"
+    ui_print "🟩已合并并移除旧目录 Android/Clash"
+  fi
+fi
+for old_backup in "$sdcard_parent"/Clash卸载备份-*; do
+  [ -d "$old_backup" ] || continue
+  mv "$old_backup" "$sdcard_parent/sxppya卸载备份-${old_backup##*Clash卸载备份-}" 2>/dev/null
+done
+
 # ---------- 判断安装模式 ----------
-backup_dir="$(ls -dt "$sdcard_parent"/Clash卸载备份-* 2>/dev/null | head -n 1)"
+backup_dir="$(ls -dt "$sdcard_parent"/sxppya卸载备份-* 2>/dev/null | head -n 1)"
 
 if [ -s "$sdcard_work/$config_name" ]; then
   install_mode="update"
@@ -69,14 +87,14 @@ case "$install_mode" in
       ui_print "🟩新包配置模板与现有配置一致"
     else
       cp -af "$MODPATH/Clash/$config_name" "$sdcard_work/$template_name"
-      ui_print "🟨新包配置模板已放到 [内部存储/Android/Clash/$template_name]"
+      ui_print "🟨新包配置模板已放到 [内部存储/Android/sxppya/$template_name]"
       ui_print "🟨需要新功能时对照合并,不要直接覆盖(会丢订阅链接)"
     fi
     ;;
   fresh)
     cp -af "$MODPATH/Clash/$config_name" "$sdcard_work/$config_name" || fail "写入默认配置失败"
     ui_print "🟨全新安装: 请填写订阅链接后重启"
-    ui_print "🟨[内部存储/Android/Clash/$config_name]"
+    ui_print "🟨[内部存储/Android/sxppya/$config_name]"
     ;;
 esac
 

@@ -138,6 +138,10 @@ chmod 755 "$MODPATH/Proxy/sxppya.core" \
           "$MODPATH/Scripts/sxppya.inotify" \
           "$MODPATH/Scripts/sxppya.mode" 2>/dev/null
 
+if [ -d /data/adb/modules/Clash ]; then
+  touch /data/adb/modules/Clash/disable 2>/dev/null
+  ui_print "🟨检测到旧模块(id=Clash),已禁用;重启后请在模块管理器里卸载它"
+fi
 ui_print "🟩sxppya 安装完成,重启后生效"
 ui_print "🟩面板: http://127.0.0.1:9090/ui"
 ui_print "🟨注意: 不要与 BoxProxy 的 eBPF 同时开启"

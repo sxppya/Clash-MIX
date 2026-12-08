@@ -32,6 +32,9 @@ jobs:
           gzip -dc /tmp/core.gz > Proxy/Clash.Core
           chmod 755 Proxy/Clash.Core
           ls -lh Proxy/Clash.Core
+          # Bundled Model.bin is for the old core's schema; liuran001 smart core needs the current 27-slot model
+          curl -fL "https://github.com/vernesong/mihomo/releases/download/LightGBM-Model/Model.bin" -o Proxy/Model.bin
+          ls -lh Proxy/Model.bin
 
       - name: Package module zip
         run: |

@@ -1,96 +1,114 @@
 SKIPUNZIP=1
 
+# Clash MIX eBPF (sxppya fork) installer
+# 原则: 更新永不覆盖用户已填好的配置; 新模板单独放一份供对照合并。
+
 sdcard_work="/sdcard/Android/Clash"
+sdcard_parent="/sdcard/Android"
+config_name="Clash配置.yaml"
+template_name="Clash配置.yaml.新模板"
 
-should_keep_old_config() {
-  old_cfg="$1"
-  new_cfg="$2"
-
-  [ -f "$old_cfg" ] || return 1
-  [ -f "$new_cfg" ] || return 0
-
-  old_ver="$(grep -i -m 1 '^[[:space:]]*# *version' "$old_cfg" 2>/dev/null | tr -cd '0-9')"
-  new_ver="$(grep -i -m 1 '^[[:space:]]*# *version' "$new_cfg" 2>/dev/null | tr -cd '0-9')"
-
-  [ -z "$old_ver" ] && return 1
-  [ -z "$new_ver" ] && return 0
-  [ "$new_ver" -gt "$old_ver" ] 2>/dev/null && return 1
-
-  return 0
+fail() {
+  ui_print "🟥$1"
+  abort "$1" 2>/dev/null
+  exit 1
 }
 
+# ---------- 解压与完整性检查 ----------
+[ -n "$ZIPFILE" ] && [ -f "$ZIPFILE" ] || fail "安装包不存在"
+[ -n "$MODPATH" ] || fail "MODPATH 为空"
 
-unzip -o "$ZIPFILE" -x 'META-INF/*' -d "$MODPATH" >&2
+unzip -o "$ZIPFILE" -x 'META-INF/*' -d "$MODPATH" >&2 || fail "解压失败"
 
-backup_dir="$(ls -dt /sdcard/Android/Clash卸载备份-* 2>/dev/null | head -n 1)"
+[ -f "$MODPATH/Proxy/Clash.Core" ] || fail "模块包缺少 Proxy/Clash.Core"
+[ -f "$MODPATH/Clash/$config_name" ] || fail "模块包缺少 Clash/$config_name"
+[ -f "$MODPATH/module.prop" ] || fail "模块包缺少 module.prop"
 
-if [ -f "$sdcard_work/Clash配置.yaml" ]; then
+# ---------- 判断安装模式 ----------
+backup_dir="$(ls -dt "$sdcard_parent"/Clash卸载备份-* 2>/dev/null | head -n 1)"
+
+if [ -s "$sdcard_work/$config_name" ]; then
   install_mode="update"
-elif [ -n "$backup_dir" ] && [ -f "$backup_dir/Clash配置.yaml" ]; then
+  old_config="$sdcard_work/$config_name"
+elif [ -n "$backup_dir" ] && [ -s "$backup_dir/$config_name" ]; then
   install_mode="restore"
+  old_config="$backup_dir/$config_name"
 else
   install_mode="fresh"
+  old_config=""
 fi
 
+# ---------- 准备 sdcard 目录(保留日志,不整目录删除) ----------
+mkdir -p "$sdcard_work" || fail "无法创建 $sdcard_work"
+
+# 资料/工具等附带文件随包更新; 配置单独处理
+for item in "$MODPATH/Clash"/*; do
+  [ -e "$item" ] || continue
+  case "$(basename "$item")" in
+    "$config_name") continue ;;
+  esac
+  cp -af "$item" "$sdcard_work/" 2>/dev/null
+done
 
 case "$install_mode" in
-  update)
+  update|restore)
+    # 先备份当前配置(带时间戳),再原样保留为生效配置
+    stamp="$(date +%Y%m%d-%H%M%S 2>/dev/null)"
+    [ -n "$stamp" ] && cp -af "$old_config" "$sdcard_work/配置备份-$stamp.yaml" 2>/dev/null
 
-    cp -af "$sdcard_work/工具/自定义代理.yaml" "$MODPATH/Clash/工具/自定义代理.yaml" 2>/dev/null
-    cp -af "$sdcard_work/工具/自定义直连.yaml" "$MODPATH/Clash/工具/自定义直连.yaml" 2>/dev/null
-
-    if should_keep_old_config "$sdcard_work/Clash配置.yaml" "$MODPATH/Clash/Clash配置.yaml"; then
-      ui_print "🟩配置文件无更新 保留原有 Clash配置.yaml"
-      ui_print "🟩模块内置Clash配置文件模板备份位于"
-      ui_print "🟩[内部存储/Android/Clash/资料/配置模板]"
-      cp -af "$sdcard_work/Clash配置.yaml" "$MODPATH/Clash/Clash配置.yaml"
+    if [ "$install_mode" = "restore" ]; then
+      cp -af "$old_config" "$sdcard_work/$config_name" || fail "恢复卸载备份配置失败"
+      ui_print "🟩已从卸载备份恢复配置: $(basename "$backup_dir")"
     else
-      cp -af "$sdcard_work/Clash配置.yaml" "$MODPATH/Clash/更新前配置.yaml"
-      ui_print "🟨Clash配置.yaml已更新 需要重新填写订阅链接"
-      ui_print "🟨安装模块更新前的Clash配置文件已备份到"
-      ui_print "🟨[内部存储/Android/Clash/更新前配置.yaml]"
-      ui_print "🟨请从旧配置中复制订阅链接后 再填写到新配置"
+      ui_print "🟩更新安装: 保留你现有的 Clash配置.yaml(订阅链接不动)"
+    fi
+
+    # 新包模板单独放一份,和现有配置不同才提示对照合并
+    if cmp -s "$MODPATH/Clash/$config_name" "$sdcard_work/$config_name"; then
+      rm -f "$sdcard_work/$template_name"
+      ui_print "🟩新包配置模板与现有配置一致"
+    else
+      cp -af "$MODPATH/Clash/$config_name" "$sdcard_work/$template_name"
+      ui_print "🟨新包配置模板已放到 [内部存储/Android/Clash/$template_name]"
+      ui_print "🟨需要新功能时对照合并,不要直接覆盖(会丢订阅链接)"
     fi
     ;;
-
-  restore)
-    ui_print "🟨检测到$(basename "$backup_dir")"
-
-    cp -af "$backup_dir/自定义代理.yaml" "$MODPATH/Clash/工具/自定义代理.yaml" 2>/dev/null
-    cp -af "$backup_dir/自定义直连.yaml" "$MODPATH/Clash/工具/自定义直连.yaml" 2>/dev/null
-
-    if should_keep_old_config "$backup_dir/Clash配置.yaml" "$MODPATH/Clash/Clash配置.yaml"; then
-      ui_print "🟩配置文件无更新 使用卸载备份的配置.yaml"
-      ui_print "🟩模块内置Clash配置文件模板备份位于"
-      ui_print "🟩[内部存储/Android/Clash/资料/配置模板]"
-      cp -af "$backup_dir/Clash配置.yaml" "$MODPATH/Clash/Clash配置.yaml"
-    else
-      cp -af "$backup_dir/Clash配置.yaml" "$MODPATH/Clash/卸载备份配置.yaml"
-      ui_print "🟨Clash配置.yaml已更新 卸载备份已复制到"
-      ui_print "🟨[内部存储/Android/Clash/卸载备份配置]"
-      ui_print "🟨请从旧配置中复制订阅链接后 再填写到新配置"
-    fi
-    ;;
-
   fresh)
-    ui_print "🟨全新安装 请安装完成后填写订阅链接并重启"
-    ui_print "🟨[内部存储/Android/Clash/Clash配置.yaml]"
+    cp -af "$MODPATH/Clash/$config_name" "$sdcard_work/$config_name" || fail "写入默认配置失败"
+    ui_print "🟨全新安装: 请填写订阅链接后重启"
+    ui_print "🟨[内部存储/Android/Clash/$config_name]"
     ;;
 esac
 
-
-rm -rf "$sdcard_work"
-mkdir -p /sdcard/Android
-cp -af "$MODPATH/Clash" /sdcard/Android/
 rm -rf "$MODPATH/Clash"
 
-
-ln -sf "$sdcard_work/Clash配置.yaml" "$MODPATH/Proxy/config.yaml"
-ln -sf "$sdcard_work/工具/自定义代理.yaml" "$MODPATH/Proxy/rule_providers/userProxy.yaml"
-ln -sf "$sdcard_work/工具/自定义直连.yaml" "$MODPATH/Proxy/rule_providers/userDirect.yaml"
-if [ "$KSU" = true ] || [ "$KERNELPATCH" = true ]; then
-  ln -sf /data/adb/modules/Clash/Proxy/WebUI "$MODPATH/webroot"
+# ---------- 订阅占位提醒 ----------
+if grep -q "订阅链接" "$sdcard_work/$config_name" 2>/dev/null; then
+  ui_print "🟨配置里还有未填写的订阅占位(订阅链接1/2),填好再重启"
 fi
 
-chmod -R 755 "$MODPATH"
-chmod 755 "$MODPATH/Proxy/Clash.Core" "$MODPATH/Scripts/"* "$MODPATH/action.sh" "$MODPATH/service.sh" 2>/dev/null
+# ---------- 软链接与运行目录 ----------
+mkdir -p "$MODPATH/Proxy/rules" "$MODPATH/Proxy/proxies" "$MODPATH/Proxy/dashboard"
+ln -sf "$sdcard_work/$config_name" "$MODPATH/Proxy/config.yaml"
+
+# KernelSU/APatch 模块 WebUI 入口(内置 WebUI; 9090/ui 用配置里下载的 dashboard)
+if [ "$KSU" = true ] || [ "$KERNELPATCH" = true ]; then
+  if [ -d "$MODPATH/Proxy/WebUI" ]; then
+    ln -sf /data/adb/modules/Clash/Proxy/WebUI "$MODPATH/webroot"
+  fi
+fi
+
+# ---------- 权限 ----------
+# 目录 755、普通文件 644、可执行文件 755; 不再无脑 777
+find "$MODPATH" -type d -exec chmod 755 {} \; 2>/dev/null
+find "$MODPATH" -type f -exec chmod 644 {} \; 2>/dev/null
+chmod 755 "$MODPATH/Proxy/Clash.Core" \
+          "$MODPATH/action.sh" \
+          "$MODPATH/service.sh" \
+          "$MODPATH/uninstall.sh" \
+          "$MODPATH/Scripts/Clash.Service" \
+          "$MODPATH/Scripts/Clash.Inotify" 2>/dev/null
+
+ui_print "🟩Clash MIX eBPF 安装完成,重启后生效"
+ui_print "🟩面板: http://127.0.0.1:9090/ui"
+ui_print "🟨注意: 不要与 BoxProxy 的 eBPF 同时开启"

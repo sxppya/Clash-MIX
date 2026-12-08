@@ -37,7 +37,8 @@ jobs:
         run: |
           set -e
           mkdir -p /tmp/box && cd /tmp/box && unzip -q $GITHUB_WORKSPACE/BoxProxy.apk && rm -rf lib META-INF/*.SF META-INF/*.RSA META-INF/*.MF
-          zip -qr $GITHUB_WORKSPACE/BoxProxy-unsigned.apk .
+          zip -q -0 $GITHUB_WORKSPACE/BoxProxy-unsigned.apk resources.arsc
+          zip -qr $GITHUB_WORKSPACE/BoxProxy-unsigned.apk . -x resources.arsc
           cd $GITHUB_WORKSPACE
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
           $BT/zipalign -f 4 BoxProxy-unsigned.apk BoxProxy-aligned.apk

@@ -8,25 +8,31 @@ import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Outline;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
 import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
@@ -68,18 +74,35 @@ public class MainActivity extends Activity {
 
     FrameLayout content;
     LinearLayout navBar;
-    TextView[] navItems = new TextView[4];
+    LinearLayout[] navItems = new LinearLayout[4];
+    ImageView[] navIcons = new ImageView[4];
+    TextView[] navLabels = new TextView[4];
     String[] navNames = {"首页", "面板", "工具", "设置"};
+    int[] navIconRes = {R.drawable.ic_nav_home, R.drawable.ic_nav_panel,
+            R.drawable.ic_nav_tools, R.drawable.ic_nav_settings};
     int currentTab = 0;
     boolean dark;
-    int bg, card, textMain, textSub, accent, divider;
+    int bg, card, textMain, textSub, accent, divider, error;
 
     // home state
-    TextView statusText, statusSub, speedDown, speedUp, totalTraffic, connCount;
-    TextView resText, latencyText, ipText, subText;
+    FrameLayout statusCard;
+    View statusDot;
+    ImageView statusWatermark;
+    TextView statusText, statusSub, statusSupport;
+    LinearLayout actionBox;
+    TextView speedDown, speedUp, speedFoot;
+    TextView resMem, resCpu, resHeadRight;
+    FrameLayout cpuProgress;
+    TextView latencyText, ipText;
+    TextView subRemain, subUsed, subTotal, subFoot;
+    FrameLayout subProgress;
     boolean running = false;
+    boolean statusError = false;
+    String busyAction = null;
     String mode = "ebpf";
+    String coreVersion = "";
     long lastUp = -1, lastDown = -1, lastTime = 0;
+    long lastCpuTicks = -1, lastCpuAt = 0;
     final Runnable poller = new Runnable() {
         @Override public void run() {
             if (currentTab == 0) refreshHome(false);
@@ -94,41 +117,58 @@ public class MainActivity extends Activity {
         boolean sysDark = (getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         dark = theme == 2 || (theme == 0 && sysDark);
-        bg = dark ? 0xFF121418 : 0xFFF5F6F8;
-        card = dark ? 0xFF1E2126 : 0xFFFFFFFF;
-        textMain = dark ? 0xFFF2F3F5 : 0xFF1A1C1E;
-        textSub = dark ? 0xFF9AA0A6 : 0xFF6B7280;
-        accent = 0xFF0E9594;
-        divider = dark ? 0xFF2A2E35 : 0xFFE8EAED;
+        // Miuix default palette
+        bg = dark ? 0xFF000000 : 0xFFF7F7F7;
+        card = dark ? 0xFF242424 : 0xFFFFFFFF;
+        textMain = dark ? 0xCCFFFFFF : 0xCC000000;
+        textSub = dark ? 0x80FFFFFF : 0x99000000;
+        accent = 0xFF3482FF;
+        error = 0xFFE94634;
+        divider = dark ? 0xFF393939 : 0xFFE0E0E0;
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(bg);
         content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        LinearLayout navWrap = new LinearLayout(this);
+        navWrap.setOrientation(LinearLayout.VERTICAL);
+        navWrap.setBackgroundColor(bg);
+        View navLine = new View(this);
+        navLine.setBackgroundColor(divider);
+        navWrap.addView(navLine, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
         navBar = new LinearLayout(this);
         navBar.setOrientation(LinearLayout.HORIZONTAL);
-        navBar.setBackgroundColor(card);
-        navBar.setPadding(dp(8), dp(6), dp(8), dp(10));
+        navBar.setBackgroundColor(bg);
         for (int i = 0; i < 4; i++) {
             final int idx = i;
-            TextView t = new TextView(this);
-            t.setText(navNames[i]);
-            t.setGravity(Gravity.CENTER);
-            t.setTextSize(14);
-            t.setPadding(0, dp(8), 0, dp(8));
-            t.setOnClickListener(v -> showTab(idx));
-            navItems[i] = t;
-            navBar.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER);
+            ImageView icon = icon(navIconRes[i], 26, textMain);
+            TextView label = tv(navNames[i], 12, textMain, 0);
+            label.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-2, -2);
+            llp.topMargin = dp(2);
+            item.addView(icon);
+            item.addView(label, llp);
+            item.setOnClickListener(v -> showTab(idx));
+            navItems[i] = item;
+            navIcons[i] = icon;
+            navLabels[i] = label;
+            navBar.addView(item, new LinearLayout.LayoutParams(0, dp(64), 1));
         }
-        root.addView(navBar, new LinearLayout.LayoutParams(-1, -2));
+        navWrap.addView(navBar, new LinearLayout.LayoutParams(-1, -2));
+        root.addView(navWrap, new LinearLayout.LayoutParams(-1, -2));
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            v.setPadding(0, insets.getSystemWindowInsetTop(), 0, 0);
+            navWrap.setPadding(0, 0, 0, insets.getSystemWindowInsetBottom());
+            return insets;
+        });
         setContentView(root);
         showTab(0);
         ui.postDelayed(poller, 500);
-        if (android.os.Build.VERSION.SDK_INT >= 33
-                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != 0) {
-            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 1);
-        }
     }
 
     @Override protected void onDestroy() {
@@ -139,6 +179,11 @@ public class MainActivity extends Activity {
 
     int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
 
+    int alpha(int color, float a) {
+        return Color.argb((int) (Color.alpha(color) * a), Color.red(color),
+                Color.green(color), Color.blue(color));
+    }
+
     GradientDrawable round(int color, int radius) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
@@ -146,22 +191,36 @@ public class MainActivity extends Activity {
         return g;
     }
 
-    TextView tv(String s, int size, int color, boolean bold) {
+    // weight: 0 normal, 1 medium, 2 semibold (bold approx)
+    TextView tv(String s, int size, int color, int weight) {
         TextView t = new TextView(this);
         t.setText(s);
         t.setTextSize(size);
         t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        if (weight == 1) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        else if (weight >= 2) t.setTypeface(Typeface.DEFAULT_BOLD);
         return t;
+    }
+
+    TextView tv(String s, int size, int color, boolean bold) {
+        return tv(s, size, color, bold ? 2 : 0);
+    }
+
+    ImageView icon(int res, int sizeDp, int color) {
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(res);
+        iv.setColorFilter(color);
+        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
+        return iv;
     }
 
     LinearLayout cardBox() {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(round(card, 20));
-        l.setPadding(dp(18), dp(16), dp(18), dp(16));
+        l.setBackground(round(card, 18));
+        l.setPadding(dp(16), dp(14), dp(16), dp(14));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMargins(dp(16), dp(8), dp(16), dp(8));
+        lp.setMargins(0, 0, 0, dp(12));
         l.setLayoutParams(lp);
         return l;
     }
@@ -169,23 +228,46 @@ public class MainActivity extends Activity {
     Button btn(String s, boolean primary) {
         Button b = new Button(this);
         b.setText(s);
-        b.setTextSize(14);
+        b.setTextSize(15);
         b.setAllCaps(false);
+        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         b.setTextColor(primary ? Color.WHITE : accent);
-        b.setBackground(round(primary ? accent : (dark ? 0xFF26302F : 0xFFE6F4F3), 14));
+        b.setBackground(round(primary ? accent : alpha(accent, dark ? 0.22f : 0.12f), 14));
+        b.setStateListAnimator(null);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(44), 1);
-        lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+        lp.setMargins(dp(4), dp(6), dp(4), dp(2));
         b.setLayoutParams(lp);
         return b;
+    }
+
+    void styleInput(EditText e) {
+        e.setTextColor(textMain);
+        e.setHintTextColor(textSub);
+        e.setBackground(round(bg, 12));
+        e.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, dp(6), 0, dp(6));
+        e.setLayoutParams(lp);
+    }
+
+    void styleSwitch(Switch sw) {
+        ColorStateList track = new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{alpha(accent, 0.55f), alpha(textMain, 0.22f)});
+        ColorStateList thumb = new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{accent, dark ? 0xFF8A8A8A : 0xFFFFFFFF});
+        sw.setTrackTintList(track);
+        sw.setThumbTintList(thumb);
     }
 
     View rowItem(String title, String sub, View.OnClickListener click) {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setPadding(dp(4), dp(12), dp(4), dp(12));
-        l.addView(tv(title, 16, textMain, false));
+        l.setPadding(0, dp(12), 0, dp(12));
+        l.addView(tv(title, 16, textMain, 0));
         if (sub != null && !sub.isEmpty()) {
-            TextView s = tv(sub, 13, textSub, false);
+            TextView s = tv(sub, 13, textSub, 0);
             s.setPadding(0, dp(3), 0, 0);
             l.addView(s);
         }
@@ -196,22 +278,23 @@ public class MainActivity extends Activity {
     View dividerLine() {
         View v = new View(this);
         v.setBackgroundColor(divider);
-        v.setLayoutParams(new LinearLayout.LayoutParams(-1, Math.max(1, dp(1) / 2)));
+        v.setLayoutParams(new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
         return v;
     }
 
     ScrollView scrollPage(LinearLayout inner) {
         ScrollView sv = new ScrollView(this);
         sv.setBackgroundColor(bg);
+        sv.setFillViewport(true);
         inner.setOrientation(LinearLayout.VERTICAL);
-        inner.setPadding(0, dp(8), 0, dp(16));
-        sv.addView(inner);
+        inner.setPadding(dp(12), dp(4), dp(12), dp(16));
+        sv.addView(inner, new ViewGroup.LayoutParams(-1, -2));
         return sv;
     }
 
     TextView pageTitle(String s) {
-        TextView t = tv(s, 24, textMain, true);
-        t.setPadding(dp(20), dp(14), dp(20), dp(6));
+        TextView t = tv(s, 24, textMain, 2);
+        t.setPadding(dp(4), dp(14), dp(4), dp(12));
         return t;
     }
 
@@ -220,9 +303,9 @@ public class MainActivity extends Activity {
     void showTab(int idx) {
         currentTab = idx;
         for (int i = 0; i < 4; i++) {
-            navItems[i].setTextColor(i == idx ? accent : textSub);
-            navItems[i].setTypeface(i == idx ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            navItems[i].setBackground(i == idx ? round(dark ? 0xFF26302F : 0xFFE6F4F3, 16) : null);
+            boolean sel = i == idx;
+            navItems[i].setAlpha(sel ? 1f : 0.4f);
+            navLabels[i].setTypeface(sel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         }
         content.removeAllViews();
         if (idx == 0) content.addView(homePage());
@@ -238,16 +321,105 @@ public class MainActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(8), dp(10), dp(16), dp(6));
-        TextView back = tv("‹ 返回", 16, accent, false);
-        back.setPadding(dp(8), dp(6), dp(12), dp(6));
+        bar.setPadding(dp(4), 0, dp(16), 0);
+        ImageView back = icon(R.drawable.ic_arrow_back, 24, textMain);
+        back.setPadding(dp(8), dp(8), dp(8), dp(8));
+        back.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
         back.setOnClickListener(v -> showTab(currentTab));
         bar.addView(back);
-        bar.addView(tv(title, 20, textMain, true));
-        root.addView(bar);
+        TextView t = tv(title, 18, textMain, 2);
+        t.setPadding(dp(4), 0, 0, 0);
+        bar.addView(t);
+        root.addView(bar, new LinearLayout.LayoutParams(-1, dp(56)));
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
         content.removeAllViews();
         content.addView(root);
+    }
+
+    // grouped menu card (tools / settings)
+    LinearLayout groupCard() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setBackground(round(card, 18));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, 0, 0, dp(12));
+        l.setLayoutParams(lp);
+        return l;
+    }
+
+    View menuDivider() {
+        View v = new View(this);
+        v.setBackgroundColor(alpha(divider, 0.7f));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
+        lp.leftMargin = dp(52);
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    View menuRow(int iconRes, String title, View right, View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), 0, dp(16), 0);
+        row.setMinimumHeight(dp(56));
+        if (iconRes != 0) {
+            row.addView(icon(iconRes, 24, textMain));
+            View gap = new View(this);
+            row.addView(gap, new LinearLayout.LayoutParams(dp(12), 1));
+        }
+        row.addView(tv(title, 16, textMain, 0), new LinearLayout.LayoutParams(0, -2, 1));
+        if (right != null) row.addView(right);
+        if (click != null) row.setOnClickListener(click);
+        return row;
+    }
+
+    View menuRow(int iconRes, String title, View.OnClickListener click) {
+        return menuRow(iconRes, title, icon(R.drawable.ic_chevron_right, 20, alpha(textMain, 0.35f)), click);
+    }
+
+    // 4dp progress bar; setProgress updates fill fraction 0..1
+    FrameLayout progressBar() {
+        FrameLayout track = new FrameLayout(this);
+        track.setBackground(round(alpha(textMain, 0.18f), 2));
+        View fill = new View(this);
+        fill.setBackground(round(accent, 2));
+        track.addView(fill, new FrameLayout.LayoutParams(0, -1));
+        track.setTag(fill);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(4));
+        lp.topMargin = dp(8);
+        track.setLayoutParams(lp);
+        return track;
+    }
+
+    void setProgress(FrameLayout bar, float frac, int color) {
+        if (bar == null) return;
+        final View fill = (View) bar.getTag();
+        fill.setBackground(round(color, 2));
+        final float f = Math.max(0f, Math.min(1f, frac));
+        bar.post(() -> {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) fill.getLayoutParams();
+            lp.width = (int) (bar.getWidth() * f);
+            fill.setLayoutParams(lp);
+        });
+    }
+
+    LinearLayout metricRow(String label, TextView value) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(3), 0, dp(3));
+        row.addView(tv(label, 12, alpha(textMain, 0.62f), 0),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        value.setGravity(Gravity.END);
+        row.addView(value);
+        return row;
+    }
+
+    TextView metricValue(String s) {
+        TextView t = tv(s, 14, textMain, 2);
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        return t;
     }
 
     // ---------- shell / http helpers ----------
@@ -327,7 +499,10 @@ public class MainActivity extends Activity {
     }
 
     void serviceAction(String action) {
-        toast(action.equals("start") ? "正在启动…" : action.equals("stop") ? "正在停止…" : "正在重启…");
+        busyAction = action.equals("start") ? "正在启动…"
+                : action.equals("stop") ? "正在停止…" : "正在重启…";
+        if (!action.equals("stop")) statusError = false;
+        ui.post(this::renderStatus);
         io.execute(() -> {
             String out;
             if (action.equals("restart")) {
@@ -337,7 +512,33 @@ public class MainActivity extends Activity {
                 out = sh("sh " + SERVICE + " " + action);
             }
             toast(out.isEmpty() ? "操作完成" : out);
-            ui.postDelayed(() -> refreshHome(true), 800);
+            ui.postDelayed(() -> {
+                busyAction = null;
+                refreshHome(true);
+            }, 800);
+            if (!action.equals("stop")) {
+                ui.postDelayed(() -> io.execute(() -> {
+                    boolean run = http("GET", API + "/version", null, false).contains("version");
+                    if (!run) {
+                        statusError = true;
+                        ui.post(this::renderStatus);
+                    }
+                }), 4000);
+            }
+        });
+    }
+
+    void reloadConfig() {
+        if (!running) { toast("请先启动服务"); return; }
+        busyAction = "正在重载…";
+        renderStatus();
+        io.execute(() -> {
+            http("PUT", API + "/configs?force=true", "{}", false);
+            toast("重载已发送");
+            ui.postDelayed(() -> {
+                busyAction = null;
+                refreshHome(true);
+            }, 600);
         });
     }
 
@@ -364,88 +565,273 @@ public class MainActivity extends Activity {
         LinearLayout inner = new LinearLayout(this);
         inner.addView(pageTitle("sxppya"));
 
-        LinearLayout status = cardBox();
-        statusText = tv("正在获取状态", 22, textMain, true);
-        statusSub = tv("mihomo · eBPF", 14, textSub, false);
-        statusSub.setPadding(0, dp(4), 0, dp(10));
-        status.addView(statusText);
-        status.addView(statusSub);
-        LinearLayout row1 = new LinearLayout(this);
-        Button bStart = btn("启动", true);
-        Button bStop = btn("停止", false);
-        bStart.setOnClickListener(v -> serviceAction("start"));
-        bStop.setOnClickListener(v -> serviceAction("stop"));
-        row1.addView(bStart); row1.addView(bStop);
-        LinearLayout row2 = new LinearLayout(this);
-        Button bRestart = btn("重启", false);
-        Button bReload = btn("重载", false);
-        bRestart.setOnClickListener(v -> serviceAction("restart"));
-        bReload.setOnClickListener(v -> io.execute(() -> {
-            String r = http("PUT", API + "/configs?force=true", "{}", false);
-            toast(running ? "重载已发送" : "请先启动服务");
-            ui.postDelayed(() -> refreshHome(true), 600);
-        }));
-        row2.addView(bRestart); row2.addView(bReload);
-        status.addView(row1);
-        status.addView(row2);
-        inner.addView(status);
+        // 服务状态卡
+        statusCard = new FrameLayout(this);
+        statusCard.setClipToOutline(true);
+        statusCard.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View v, Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(18));
+            }
+        });
+        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(-1, dp(132));
+        scLp.setMargins(0, 0, 0, dp(12));
+        statusCard.setLayoutParams(scLp);
+        statusWatermark = new ImageView(this);
+        statusWatermark.setAlpha(0.16f);
+        FrameLayout.LayoutParams wmLp = new FrameLayout.LayoutParams(dp(126), dp(126));
+        wmLp.gravity = Gravity.BOTTOM | Gravity.END;
+        wmLp.rightMargin = -dp(28);
+        wmLp.bottomMargin = -dp(32);
+        statusCard.addView(statusWatermark, wmLp);
+        LinearLayout sc = new LinearLayout(this);
+        sc.setOrientation(LinearLayout.VERTICAL);
+        sc.setGravity(Gravity.CENTER_VERTICAL);
+        sc.setPadding(dp(18), dp(10), dp(18), dp(10));
+        LinearLayout stateRow = new LinearLayout(this);
+        stateRow.setOrientation(LinearLayout.HORIZONTAL);
+        stateRow.setGravity(Gravity.CENTER_VERTICAL);
+        statusDot = new View(this);
+        stateRow.addView(statusDot, new LinearLayout.LayoutParams(dp(10), dp(10)));
+        View dotGap = new View(this);
+        stateRow.addView(dotGap, new LinearLayout.LayoutParams(dp(8), 1));
+        statusText = tv("正在获取状态", 22, textMain, 2);
+        stateRow.addView(statusText);
+        sc.addView(stateRow);
+        statusSub = tv("mihomo · eBPF 模式", 15, textMain, 1);
+        statusSub.setPadding(0, dp(6), 0, 0);
+        sc.addView(statusSub);
+        statusSupport = tv(CONFIG, 15, alpha(textMain, 0.62f), 0);
+        statusSupport.setSingleLine(true);
+        statusSupport.setEllipsize(TextUtils.TruncateAt.END);
+        statusSupport.setPadding(0, dp(3), 0, 0);
+        sc.addView(statusSupport);
+        statusCard.addView(sc, new FrameLayout.LayoutParams(-1, -1));
+        inner.addView(statusCard);
 
-        LinearLayout speed = cardBox();
-        speed.addView(tv("网速", 16, textMain, true));
-        speedDown = tv("下行  -", 15, textMain, false);
-        speedUp = tv("上行  -", 15, textMain, false);
-        totalTraffic = tv("总流量  -", 14, textSub, false);
-        connCount = tv("连接  -", 14, textSub, false);
-        for (TextView t : new TextView[]{speedDown, speedUp, totalTraffic, connCount}) {
-            t.setPadding(0, dp(6), 0, 0);
-            speed.addView(t);
-        }
-        inner.addView(speed);
+        // 操作按钮卡
+        actionBox = new LinearLayout(this);
+        actionBox.setOrientation(LinearLayout.HORIZONTAL);
+        actionBox.setBackground(round(card, 18));
+        LinearLayout.LayoutParams abLp = new LinearLayout.LayoutParams(-1, dp(52));
+        abLp.setMargins(0, 0, 0, dp(12));
+        actionBox.setLayoutParams(abLp);
+        inner.addView(actionBox);
 
-        LinearLayout res = cardBox();
-        res.addView(tv("资源占用", 16, textMain, true));
-        resText = tv("服务未运行", 14, textSub, false);
-        resText.setPadding(0, dp(6), 0, 0);
-        res.addView(resText);
-        inner.addView(res);
-
-        LinearLayout lat = cardBox();
-        LinearLayout latRow = new LinearLayout(this);
-        latRow.setGravity(Gravity.CENTER_VERTICAL);
-        latRow.addView(tv("延迟", 16, textMain, true),
-                new LinearLayout.LayoutParams(0, -2, 1));
-        TextView latRefresh = tv("刷新延迟", 14, accent, false);
-        latRefresh.setOnClickListener(v -> refreshLatency());
-        latRow.addView(latRefresh);
-        lat.addView(latRow);
-        latencyText = tv("-", 15, textMain, false);
-        latencyText.setPadding(0, dp(6), 0, 0);
-        lat.addView(latencyText);
-        inner.addView(lat);
-
-        LinearLayout ip = cardBox();
-        ip.addView(tv("公网 IP", 16, textMain, true));
-        ipText = tv("-", 15, textMain, false);
-        ipText.setPadding(0, dp(6), 0, 0);
-        ip.addView(ipText);
-        inner.addView(ip);
-
-        LinearLayout sub = cardBox();
-        sub.addView(tv("订阅", 16, textMain, true));
-        subText = tv("刷新后显示数据", 14, textSub, false);
-        subText.setPadding(0, dp(6), 0, 0);
-        sub.addView(subText);
-        inner.addView(sub);
-
-        LinearLayout quick = cardBox();
-        quick.addView(tv("快捷入口", 16, textMain, true));
-        quick.addView(rowItem("日志", "查看内核日志", v -> showLogPage()));
-        quick.addView(dividerLine());
-        quick.addView(rowItem("WebUI", "Web 界面", v -> showTab(1)));
+        // 快捷入口
+        LinearLayout quick = new LinearLayout(this);
+        quick.setOrientation(LinearLayout.HORIZONTAL);
+        quick.addView(quickCard("WebUI", "Web 界面", v -> showTab(1)),
+                new LinearLayout.LayoutParams(0, dp(64), 1));
+        View qGap = new View(this);
+        quick.addView(qGap, new LinearLayout.LayoutParams(dp(12), 1));
+        quick.addView(quickCard("日志", "查看", v -> showLogPage()),
+                new LinearLayout.LayoutParams(0, dp(64), 1));
+        LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(-1, -2);
+        qLp.setMargins(0, 0, 0, dp(12));
+        quick.setLayoutParams(qLp);
         inner.addView(quick);
 
+        // 延迟卡
+        LinearLayout lat = new LinearLayout(this);
+        lat.setOrientation(LinearLayout.VERTICAL);
+        lat.setBackground(round(card, 18));
+        lat.setPadding(dp(14), dp(10), dp(14), dp(10));
+        LinearLayout.LayoutParams latLp = new LinearLayout.LayoutParams(-1, -2);
+        latLp.setMargins(0, 0, 0, dp(12));
+        lat.setLayoutParams(latLp);
+        LinearLayout latHead = new LinearLayout(this);
+        latHead.setOrientation(LinearLayout.HORIZONTAL);
+        latHead.setGravity(Gravity.CENTER_VERTICAL);
+        latHead.addView(tv("延迟", 16, textMain, 2), new LinearLayout.LayoutParams(0, -2, 1));
+        ImageView latRefresh = icon(R.drawable.ic_refresh, 20, textMain);
+        latRefresh.setPadding(dp(4), dp(4), dp(4), dp(4));
+        latRefresh.setLayoutParams(new LinearLayout.LayoutParams(dp(28), dp(28)));
+        latRefresh.setOnClickListener(v -> refreshLatency());
+        latHead.addView(latRefresh);
+        lat.addView(latHead);
+        LinearLayout latMetric = new LinearLayout(this);
+        latMetric.setOrientation(LinearLayout.VERTICAL);
+        latMetric.setPadding(0, dp(6), 0, dp(2));
+        latMetric.addView(tv("代理延迟", 11, alpha(textMain, 0.62f), 0));
+        latencyText = tv("-", 15, textMain, 2);
+        latencyText.setPadding(0, dp(2), 0, 0);
+        latMetric.addView(latencyText);
+        lat.addView(latMetric);
+        inner.addView(lat);
+
+        // 2x2 网格 [IP | 网速] / [订阅 | 资源占用]
+        LinearLayout rowA = gridRow();
+        LinearLayout ipCard = gridCard("WAN");
+        TextView chip = tv("详情", 10, accent, 2);
+        chip.setBackground(round(alpha(accent, 0.14f), 8));
+        chip.setPadding(dp(9), dp(3), dp(9), dp(3));
+        chip.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("WAN")
+                .setMessage("公网 IP: " + (ipText == null ? "-" : ipText.getText())
+                        + "\n模式: " + ("tun".equals(mode) ? "TUN" : "eBPF")
+                        + "\n状态: " + (running ? "运行中" : "已停止"))
+                .setPositiveButton("确定", null).show());
+        ((LinearLayout) ipCard.getChildAt(0)).addView(chip);
+        ipText = metricValue("-");
+        ipCard.addView(metricRow("公网 IP", ipText));
+        TextView ipFoot = tv("经代理优先获取", 11, alpha(textMain, 0.62f), 0);
+        ipFoot.setPadding(0, dp(4), 0, 0);
+        ipCard.addView(ipFoot);
+        rowA.addView(ipCard, new LinearLayout.LayoutParams(0, -2, 1));
+        View gapA = new View(this);
+        rowA.addView(gapA, new LinearLayout.LayoutParams(dp(12), 1));
+        LinearLayout speedCard = gridCard("网速");
+        speedUp = metricValue("-");
+        speedDown = metricValue("-");
+        speedCard.addView(metricRow("上行", speedUp));
+        speedCard.addView(metricRow("下行", speedDown));
+        speedFoot = tv("启动后显示数据", 11, alpha(textMain, 0.62f), 0);
+        speedFoot.setSingleLine(true);
+        speedFoot.setEllipsize(TextUtils.TruncateAt.END);
+        speedFoot.setPadding(0, dp(4), 0, 0);
+        speedCard.addView(speedFoot);
+        rowA.addView(speedCard, new LinearLayout.LayoutParams(0, -2, 1));
+        inner.addView(rowA);
+
+        LinearLayout rowB = gridRow();
+        LinearLayout subCard = gridCard("订阅");
+        subRemain = tv("剩余 --", 12, accent, 2);
+        ((LinearLayout) subCard.getChildAt(0)).addView(subRemain);
+        subUsed = metricValue("-");
+        subTotal = metricValue("-");
+        subCard.addView(metricRow("已用", subUsed));
+        subCard.addView(metricRow("总量", subTotal));
+        subProgress = progressBar();
+        subCard.addView(subProgress);
+        subFoot = tv("刷新后显示数据", 11, alpha(textMain, 0.62f), 0);
+        subFoot.setSingleLine(true);
+        subFoot.setEllipsize(TextUtils.TruncateAt.END);
+        subFoot.setPadding(0, dp(5), 0, 0);
+        subCard.addView(subFoot);
+        rowB.addView(subCard, new LinearLayout.LayoutParams(0, -2, 1));
+        View gapB = new View(this);
+        rowB.addView(gapB, new LinearLayout.LayoutParams(dp(12), 1));
+        LinearLayout resCard = gridCard("资源占用");
+        resHeadRight = tv("", 11, alpha(textMain, 0.62f), 0);
+        ((LinearLayout) resCard.getChildAt(0)).addView(resHeadRight);
+        resMem = metricValue("-");
+        resCpu = metricValue("-");
+        resCard.addView(metricRow("内存", resMem));
+        resCard.addView(metricRow("CPU", resCpu));
+        cpuProgress = progressBar();
+        resCard.addView(cpuProgress);
+        rowB.addView(resCard, new LinearLayout.LayoutParams(0, -2, 1));
+        inner.addView(rowB);
+
+        renderStatus();
         refreshHome(true);
         return scrollPage(inner);
+    }
+
+    LinearLayout quickCard(String title, String sub, View.OnClickListener click) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setBackground(round(card, 18));
+        l.setPadding(dp(12), dp(8), dp(12), dp(8));
+        l.addView(tv(title, 15, textMain, 2));
+        TextView s = tv(sub, 12, alpha(textMain, 0.62f), 0);
+        s.setPadding(0, dp(2), 0, 0);
+        l.addView(s);
+        l.setOnClickListener(click);
+        return l;
+    }
+
+    LinearLayout gridRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, 0, 0, dp(12));
+        row.setLayoutParams(lp);
+        return row;
+    }
+
+    LinearLayout gridCard(String title) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setBackground(round(card, 18));
+        l.setPadding(dp(14), dp(10), dp(14), dp(10));
+        l.setMinimumHeight(dp(104));
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(0, 0, 0, dp(4));
+        head.addView(tv(title, 13, textMain, 1), new LinearLayout.LayoutParams(0, -2, 1));
+        l.addView(head);
+        return l;
+    }
+
+    void renderStatus() {
+        if (statusCard == null || currentTab != 0) return;
+        int bgColor, accentColor, wmRes;
+        String state;
+        if (statusError && !running) {
+            bgColor = dark ? 0xFF310808 : 0xFFFDE7E9;
+            accentColor = 0xFFE5484D;
+            wmRes = R.drawable.ic_status_error;
+            state = busyAction != null ? busyAction : "启动失败";
+        } else if (running) {
+            bgColor = dark ? 0xFF1A3825 : 0xFFDFFAE4;
+            accentColor = 0xFF36D167;
+            wmRes = R.drawable.ic_status_ok;
+            state = busyAction != null ? busyAction : "运行中";
+        } else {
+            bgColor = dark ? 0xFF3B2B13 : 0xFFF4E3BF;
+            accentColor = dark ? 0xFFE0A93E : 0xFFB97E10;
+            wmRes = R.drawable.ic_status_stop;
+            state = busyAction != null ? busyAction : "已停止";
+        }
+        statusCard.setBackground(round(bgColor, 18));
+        GradientDrawable dot = new GradientDrawable();
+        dot.setShape(GradientDrawable.OVAL);
+        dot.setColor(accentColor);
+        statusDot.setBackground(dot);
+        statusText.setText(state);
+        statusWatermark.setImageResource(wmRes);
+        statusWatermark.setColorFilter(accentColor);
+        statusSub.setText("mihomo" + (coreVersion.isEmpty() ? "" : " " + coreVersion)
+                + " · " + ("tun".equals(mode) ? "TUN" : "eBPF") + " 模式");
+        renderActions();
+    }
+
+    TextView actionButton(String label, int color, View.OnClickListener click) {
+        TextView t = tv(label, 15, color, 2);
+        t.setGravity(Gravity.CENTER);
+        t.setAlpha(busyAction != null ? 0.46f : 1f);
+        if (busyAction == null) t.setOnClickListener(click);
+        return t;
+    }
+
+    void renderActions() {
+        if (actionBox == null) return;
+        actionBox.removeAllViews();
+        if (!running) {
+            actionBox.addView(actionButton("启动", accent, v -> serviceAction("start")),
+                    new LinearLayout.LayoutParams(0, -1, 1));
+        } else {
+            actionBox.addView(actionButton("重载", textMain, v -> reloadConfig()),
+                    new LinearLayout.LayoutParams(0, -1, 1));
+            actionBox.addView(actionDivider());
+            actionBox.addView(actionButton("停止", error, v -> serviceAction("stop")),
+                    new LinearLayout.LayoutParams(0, -1, 1));
+            actionBox.addView(actionDivider());
+            actionBox.addView(actionButton("重启", textMain, v -> serviceAction("restart")),
+                    new LinearLayout.LayoutParams(0, -1, 1));
+        }
+    }
+
+    View actionDivider() {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setGravity(Gravity.CENTER);
+        View v = new View(this);
+        v.setBackgroundColor(alpha(textMain, 0.24f));
+        wrap.addView(v, new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(22)));
+        return wrap;
     }
 
     void refreshHome(boolean full) {
@@ -455,6 +841,9 @@ public class MainActivity extends Activity {
             String m = sh("sh " + MODE_SCRIPT + " status");
             if (m.equals("tun") || m.equals("ebpf")) mode = m;
             running = run;
+            if (run) statusError = false;
+            Matcher vm = Pattern.compile("\"version\"\\s*:\\s*\"([^\"]+)\"").matcher(ver);
+            coreVersion = vm.find() ? vm.group(1) : "";
             String conn = run ? http("GET", API + "/connections", null, false) : "";
             long down = jsonLong(conn, "downloadTotal");
             long up = jsonLong(conn, "uploadTotal");
@@ -470,74 +859,126 @@ public class MainActivity extends Activity {
             }
             if (run && down >= 0) { lastDown = down; lastUp = up; lastTime = now; }
             if (!run) { lastDown = -1; lastUp = -1; }
-            String resInfo = "服务未运行";
+            String mem = "-", cpu = "-", headRight = "", support = CONFIG;
+            float cpuFrac = 0f;
             if (run) {
-                String pid = sh("pgrep -f 'sxppya.core -d' | head -n 1");
-                String rss = pid.isEmpty() ? "" : sh("grep VmRSS /proc/" + pid + "/status");
-                String verName = "";
-                Matcher vm = Pattern.compile("\"version\"\\s*:\\s*\"([^\"]+)\"").matcher(ver);
-                if (vm.find()) verName = vm.group(1);
-                resInfo = "核心 mihomo " + verName + "\nPID " + pid
-                        + (rss.isEmpty() ? "" : " · 内存 " + rss.replace("VmRSS:", "").trim());
+                String pid = sh("pgrep -f 'sxppya.core -d' | head -n 1").trim();
+                headRight = pid.isEmpty() ? "" : "PID " + pid;
+                if (!pid.isEmpty()) {
+                    String rss = sh("grep VmRSS /proc/" + pid + "/status");
+                    Matcher rm = Pattern.compile("(\\d+)\\s*kB").matcher(rss);
+                    if (rm.find()) mem = fmtBytes(Long.parseLong(rm.group(1)) * 1024);
+                    String stat = sh("cat /proc/" + pid + "/stat");
+                    String[] parts = stat.split(" ");
+                    if (parts.length > 14) {
+                        try {
+                            long ticks = Long.parseLong(parts[13]) + Long.parseLong(parts[14]);
+                            if (lastCpuTicks >= 0 && now > lastCpuAt) {
+                                double pct = (ticks - lastCpuTicks) * 1000.0
+                                        / ((now - lastCpuAt) * 100.0) * 100.0;
+                                pct = Math.max(0, Math.min(100, pct));
+                                cpu = String.format(Locale.US, "%.1f%%", pct);
+                                cpuFrac = (float) (pct / 100.0);
+                            }
+                            lastCpuTicks = ticks;
+                            lastCpuAt = now;
+                        } catch (Exception ignored) {}
+                    }
+                    String startSec = sh("stat -c %Y /proc/" + pid).trim();
+                    try {
+                        long secs = now / 1000 - Long.parseLong(startSec);
+                        if (secs >= 0) {
+                            support = "已运行 " + (secs / 3600) + " 小时 "
+                                    + ((secs % 3600) / 60) + " 分 · 连接 " + conns;
+                        }
+                    } catch (Exception ignored) {}
+                }
+                if (support.equals(CONFIG)) support = "连接 " + conns + " · " + CONFIG;
+            } else {
+                lastCpuTicks = -1;
             }
-            String subInfo = null;
-            if (full && run) subInfo = subscriptionInfo();
-            final String fDown = downRate, fUp = upRate, fRes = resInfo, fSub = subInfo;
+            final String fDown = downRate, fUp = upRate, fMem = mem, fCpu = cpu;
+            final String fHead = headRight, fSupport = support;
+            final float fCpuFrac = cpuFrac;
             final long fDownT = down, fUpT = up;
             final int fConns = conns;
             ui.post(() -> {
-                if (statusText == null) return;
-                statusText.setText(run ? "运行中" : "已停止");
-                statusText.setTextColor(run ? accent : textMain);
-                statusSub.setText("mihomo · " + ("tun".equals(mode) ? "TUN" : "eBPF") + " 模式");
-                speedDown.setText("下行  " + fDown);
-                speedUp.setText("上行  " + fUp);
-                totalTraffic.setText(run && fDownT >= 0
-                        ? "总流量  ↓ " + fmtBytes(fDownT) + "  ↑ " + fmtBytes(fUpT) : "总流量  -");
-                connCount.setText(run ? "连接  " + fConns : "连接  -");
-                resText.setText(fRes);
-                if (fSub != null) subText.setText(fSub);
+                if (currentTab != 0 || statusText == null) { updateNotification(); return; }
+                renderStatus();
+                statusSupport.setText(fSupport);
+                speedDown.setText(run ? fDown : "-");
+                speedUp.setText(run ? fUp : "-");
+                speedFoot.setText(run && fDownT >= 0
+                        ? "总流量 ↓" + fmtBytes(fDownT) + " ↑" + fmtBytes(fUpT) + " · 连接 " + fConns
+                        : "启动后显示数据");
+                resMem.setText(fMem);
+                resCpu.setText(fCpu);
+                resHeadRight.setText(fHead);
+                setProgress(cpuProgress, fCpuFrac, accent);
                 updateNotification();
             });
             if (full) {
                 refreshLatency();
+                if (run) updateSubscription();
                 io.execute(() -> {
                     String ip = http("GET", "https://api.ipify.org", null, true);
                     if (ip.isEmpty()) ip = http("GET", "https://api.ipify.org", null, false);
                     final String fIp = ip.isEmpty() ? "暂不可用" : ip;
-                    ui.post(() -> { if (ipText != null) ipText.setText(fIp); });
+                    ui.post(() -> { if (currentTab == 0 && ipText != null) ipText.setText(fIp); });
                 });
             }
         });
     }
 
-    String subscriptionInfo() {
-        String json = http("GET", API + "/providers/proxies", null, false);
-        if (json.isEmpty()) return "订阅数据读取失败";
-        StringBuilder sb = new StringBuilder();
-        for (String name : new String[]{"BE", "QT"}) {
-            int i = json.indexOf("\"" + name + "\"");
-            if (i < 0) continue;
-            String seg = json.substring(i, Math.min(json.length(), i + 4000));
-            long total = jsonLong(seg, "total");
-            long upload = jsonLong(seg, "upload");
-            long download = jsonLong(seg, "download");
-            long expire = jsonLong(seg, "expire");
-            if (sb.length() > 0) sb.append('\n');
-            if (total > 0) {
-                long used = Math.max(0, upload) + Math.max(0, download);
-                sb.append(name).append("  已用 ").append(fmtBytes(used))
-                        .append(" / ").append(fmtBytes(total))
-                        .append("  剩余 ").append(fmtBytes(Math.max(0, total - used)));
-                if (expire > 0) {
-                    sb.append("  到期 ").append(new java.text.SimpleDateFormat(
-                            "yyyy-MM-dd", Locale.US).format(new java.util.Date(expire * 1000)));
+    void updateSubscription() {
+        io.execute(() -> {
+            String json = http("GET", API + "/providers/proxies", null, false);
+            long totalAll = 0, usedAll = 0, expireMin = 0;
+            StringBuilder names = new StringBuilder();
+            for (String name : new String[]{"BE", "QT"}) {
+                int i = json.indexOf("\"" + name + "\"");
+                if (i < 0) continue;
+                String seg = json.substring(i, Math.min(json.length(), i + 4000));
+                long total = jsonLong(seg, "total");
+                long upload = jsonLong(seg, "upload");
+                long download = jsonLong(seg, "download");
+                long expire = jsonLong(seg, "expire");
+                if (total > 0) {
+                    totalAll += total;
+                    usedAll += Math.max(0, upload) + Math.max(0, download);
+                    if (expire > 0 && (expireMin == 0 || expire < expireMin)) expireMin = expire;
+                    if (names.length() > 0) names.append(" + ");
+                    names.append(name);
                 }
-            } else {
-                sb.append(name).append("  无流量信息");
             }
-        }
-        return sb.length() == 0 ? "未找到 BE/QT 订阅" : sb.toString();
+            final long fTotal = totalAll, fUsed = usedAll, fExpire = expireMin;
+            final String fNames = names.toString();
+            ui.post(() -> {
+                if (currentTab != 0 || subRemain == null) return;
+                if (fTotal > 0) {
+                    double usedPct = fUsed * 100.0 / fTotal;
+                    subRemain.setText(String.format(Locale.US, "剩余 %.0f%%",
+                            Math.max(0, 100 - usedPct)));
+                    subUsed.setText(fmtBytes(fUsed));
+                    subTotal.setText(fmtBytes(fTotal));
+                    int color = usedPct >= 95 ? error
+                            : usedPct >= 80 ? 0xFFF5A623 : accent;
+                    setProgress(subProgress, (float) (usedPct / 100.0), color);
+                    String foot = fNames;
+                    if (fExpire > 0) {
+                        foot += " · 到期 " + new java.text.SimpleDateFormat(
+                                "yyyy-MM-dd", Locale.US).format(new java.util.Date(fExpire * 1000));
+                    }
+                    subFoot.setText(foot);
+                } else {
+                    subRemain.setText("剩余 --");
+                    subUsed.setText("-");
+                    subTotal.setText("-");
+                    setProgress(subProgress, 0f, accent);
+                    subFoot.setText(json.isEmpty() ? "订阅数据读取失败" : "未找到 BE/QT 流量信息");
+                }
+            });
+        });
     }
 
     void refreshLatency() {
@@ -545,14 +986,15 @@ public class MainActivity extends Activity {
             long t0 = System.currentTimeMillis();
             String r = http("GET", "https://www.gstatic.com/generate_204", null, true);
             long ms = System.currentTimeMillis() - t0;
-            final String s = (r != null && ms < 8000) ? ms + " ms（经代理）" : "超时";
-            ui.post(() -> { if (latencyText != null) latencyText.setText(s); });
+            final String s = (r != null && ms < 8000) ? ms + " ms" : "超时";
+            ui.post(() -> { if (currentTab == 0 && latencyText != null) latencyText.setText(s); });
         });
     }
 
     // ---------- 面板 ----------
     View panelPage() {
         WebView wv = new WebView(this);
+        wv.setBackgroundColor(bg);
         WebSettings ws = wv.getSettings();
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
@@ -567,41 +1009,40 @@ public class MainActivity extends Activity {
     View toolsPage() {
         LinearLayout inner = new LinearLayout(this);
         inner.addView(pageTitle("工具"));
-        LinearLayout box = cardBox();
-        String[][] items = {
-                {"订阅管理", "BE / QT 订阅链接与更新"},
-                {"应用管理", "按应用放行（exclude-package）"},
-                {"更新核心", "liuran001 mihomo eBPF 内核"},
-                {"更新 WebUI", "重新下载 dashboard 面板"},
-                {"日志查看", "内核日志"},
-                {"网络测试", "连通性与延迟"},
-                {"CNIP 设置", "国内 IP 绕过（bypass cnip）"},
-                {"绕过规则", "当前直连规则概览"},
-                {"共享网络", "热点流量捕获（shared）"},
-                {"从文件安装核心", "导入 mihomo 核心文件"},
-        };
-        for (int i = 0; i < items.length; i++) {
-            final int idx = i;
-            box.addView(rowItem(items[i][0], items[i][1], v -> openTool(idx)));
-            if (i < items.length - 1) box.addView(dividerLine());
-        }
-        inner.addView(box);
-        return scrollPage(inner);
-    }
 
-    void openTool(int idx) {
-        switch (idx) {
-            case 0: showSubscriptionPage(); break;
-            case 1: showAppManagePage(); break;
-            case 2: confirmUpdateCore(); break;
-            case 3: confirmUpdateWebUi(); break;
-            case 4: showLogPage(); break;
-            case 5: showNetTestPage(); break;
-            case 6: showCnipPage(); break;
-            case 7: showBypassPage(); break;
-            case 8: showSharedPage(); break;
-            case 9: pickCoreFile(); break;
-        }
+        LinearLayout g1 = groupCard();
+        g1.addView(menuRow(R.drawable.ic_tool_speed, "网络测试", v -> showNetTestPage()));
+        inner.addView(g1);
+
+        LinearLayout g2 = groupCard();
+        g2.addView(menuRow(R.drawable.ic_tool_log, "日志查看", v -> showLogPage()));
+        inner.addView(g2);
+
+        LinearLayout g3 = groupCard();
+        g3.addView(menuRow(R.drawable.ic_tool_apps, "应用管理", v -> showAppManagePage()));
+        inner.addView(g3);
+
+        LinearLayout g4 = groupCard();
+        g4.addView(menuRow(R.drawable.ic_tool_shared, "共享网络", v -> showSharedPage()));
+        g4.addView(menuDivider());
+        g4.addView(menuRow(R.drawable.ic_tool_bypass, "绕过规则", v -> showBypassPage()));
+        inner.addView(g4);
+
+        LinearLayout g5 = groupCard();
+        g5.addView(menuRow(R.drawable.ic_tool_subscription, "订阅管理", v -> showSubscriptionPage()));
+        g5.addView(menuDivider());
+        g5.addView(menuRow(R.drawable.ic_tool_cnip, "CNIP 设置", v -> showCnipPage()));
+        inner.addView(g5);
+
+        LinearLayout g6 = groupCard();
+        g6.addView(menuRow(R.drawable.ic_tool_webui, "更新 WebUI", v -> confirmUpdateWebUi()));
+        g6.addView(menuDivider());
+        g6.addView(menuRow(R.drawable.ic_tool_core, "更新核心", v -> confirmUpdateCore()));
+        g6.addView(menuDivider());
+        g6.addView(menuRow(R.drawable.ic_tool_install, "从文件安装核心", v -> pickCoreFile()));
+        inner.addView(g6);
+
+        return scrollPage(inner);
     }
 
     LinearLayout subInner() {
@@ -619,6 +1060,8 @@ public class MainActivity extends Activity {
         EditText qt = new EditText(this);
         qt.setHint("QT 订阅链接");
         be.setTextSize(13); qt.setTextSize(13);
+        styleInput(be);
+        styleInput(qt);
         box.addView(be);
         box.addView(qt);
         LinearLayout row = new LinearLayout(this);
@@ -668,12 +1111,14 @@ public class MainActivity extends Activity {
         LinearLayout inner = subInner();
         TextView hint = tv("点按应用切换放行：被放行的应用不进代理（exclude-package）。保存后重启核心生效。",
                 13, textSub, false);
-        hint.setPadding(dp(20), dp(8), dp(20), dp(8));
+        hint.setPadding(dp(4), dp(8), dp(4), dp(8));
         inner.addView(hint);
         EditText search = new EditText(this);
         search.setHint("搜索应用 / 包名");
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
-        slp.setMargins(dp(16), dp(4), dp(16), dp(4));
+        slp.setMargins(0, dp(4), 0, dp(12));
+        search.setLayoutParams(slp);
+        styleInput(search);
         search.setLayoutParams(slp);
         inner.addView(search);
         LinearLayout box = cardBox();
@@ -781,7 +1226,7 @@ public class MainActivity extends Activity {
         box.addView(log);
         inner.addView(box);
         LinearLayout row = new LinearLayout(this);
-        row.setPadding(dp(16), 0, dp(16), 0);
+        row.setPadding(0, 0, 0, 0);
         Button refresh = btn("刷新", true);
         Button clear = btn("清空日志", false);
         row.addView(refresh); row.addView(clear);
@@ -807,7 +1252,7 @@ public class MainActivity extends Activity {
         box.addView(out);
         inner.addView(box);
         LinearLayout row = new LinearLayout(this);
-        row.setPadding(dp(16), 0, dp(16), 0);
+        row.setPadding(0, 0, 0, 0);
         Button start = btn("开始测试", true);
         row.addView(start);
         inner.addView(row);
@@ -839,6 +1284,7 @@ public class MainActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.addView(tv("启用绕过", 16, textMain, false), new LinearLayout.LayoutParams(0, -2, 1));
         Switch sw = new Switch(this);
+        styleSwitch(sw);
         row.addView(sw);
         box.addView(row);
         inner.addView(box);
@@ -887,10 +1333,12 @@ public class MainActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.addView(tv("启用热点捕获", 16, textMain, false), new LinearLayout.LayoutParams(0, -2, 1));
         Switch sw = new Switch(this);
+        styleSwitch(sw);
         row.addView(sw);
         box.addView(row);
         EditText iface = new EditText(this);
         iface.setHint("热点接口，如 wlan2");
+        styleInput(iface);
         box.addView(iface);
         LinearLayout btnRow = new LinearLayout(this);
         Button save = btn("保存", true);
@@ -979,113 +1427,140 @@ public class MainActivity extends Activity {
     View settingsPage() {
         LinearLayout inner = new LinearLayout(this);
         inner.addView(pageTitle("设置"));
-        LinearLayout box = cardBox();
-        box.addView(rowItem("基础代理配置", "核心选择 · 运行模式", v -> showBasicProxyPage()));
-        box.addView(dividerLine());
-        box.addView(rowItem("主题设置", "跟随系统 / 浅色 / 深色", v -> showThemePage()));
-        box.addView(dividerLine());
-        LinearLayout nrow = new LinearLayout(this);
-        nrow.setGravity(Gravity.CENTER_VERTICAL);
-        nrow.setPadding(dp(4), dp(12), dp(4), dp(12));
-        LinearLayout ntext = new LinearLayout(this);
-        ntext.setOrientation(LinearLayout.VERTICAL);
-        ntext.addView(tv("通知", 16, textMain, false));
-        ntext.addView(tv("运行时显示常驻通知", 13, textSub, false));
-        nrow.addView(ntext, new LinearLayout.LayoutParams(0, -2, 1));
+
+        LinearLayout g1 = groupCard();
+        g1.addView(menuRow(R.drawable.ic_set_basic, "基础代理配置", v -> showBasicProxyPage()));
+        inner.addView(g1);
+
+        LinearLayout g2 = groupCard();
+        g2.addView(menuRow(R.drawable.ic_set_theme, "主题设置", v -> showThemePage()));
+        g2.addView(menuDivider());
+        g2.addView(menuRow(R.drawable.ic_set_backup, "备份与恢复", v -> showBackupPage()));
+        inner.addView(g2);
+
+        LinearLayout g3 = groupCard();
         Switch nsw = new Switch(this);
+        styleSwitch(nsw);
         nsw.setChecked(prefs.getBoolean("notify", true));
         nsw.setOnCheckedChangeListener((b, checked) -> {
             prefs.edit().putBoolean("notify", checked).apply();
+            if (checked && android.os.Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != 0) {
+                requestPermissions(
+                        new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 1);
+            }
             updateNotification();
         });
-        nrow.addView(nsw);
-        box.addView(nrow);
-        box.addView(dividerLine());
-        box.addView(rowItem("备份与恢复", "备份或恢复模块配置", v -> showBackupPage()));
-        box.addView(dividerLine());
-        box.addView(rowItem("关于", "sxppya · eBPF 模块", v -> showAboutPage()));
-        inner.addView(box);
+        g3.addView(menuRow(R.drawable.ic_set_notify, "通知", nsw, null));
+        inner.addView(g3);
+
+        LinearLayout g4 = groupCard();
+        g4.addView(menuRow(R.drawable.ic_set_about, "关于", v -> showAboutPage()));
+        inner.addView(g4);
+
         return scrollPage(inner);
+    }
+
+    View dropdownRow(String title, TextView value, View.OnClickListener click) {
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.HORIZONTAL);
+        right.setGravity(Gravity.CENTER_VERTICAL);
+        value.setTextColor(textSub);
+        value.setTextSize(15);
+        right.addView(value);
+        ImageView unfold = icon(R.drawable.ic_unfold_more, 18, alpha(textMain, 0.4f));
+        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(dp(18), dp(18));
+        ulp.leftMargin = dp(4);
+        right.addView(unfold, ulp);
+        return menuRow(0, title, right, click);
     }
 
     void showBasicProxyPage() {
         LinearLayout inner = subInner();
-        LinearLayout box = cardBox();
-        box.addView(tv("核心选择", 16, textMain, true));
-        RadioGroup coreGroup = new RadioGroup(this);
-        RadioButton mihomo = new RadioButton(this);
-        mihomo.setText("mihomo（liuran001 eBPF 内核）");
-        mihomo.setTextColor(textMain);
-        mihomo.setChecked(true);
-        coreGroup.addView(mihomo);
-        box.addView(coreGroup);
-        box.addView(tv("仅支持 mihomo 内核。", 13, textSub, false));
-        inner.addView(box);
 
-        LinearLayout modeBox = cardBox();
-        modeBox.addView(tv("运行模式", 16, textMain, true));
-        RadioGroup modeGroup = new RadioGroup(this);
-        RadioButton ebpf = new RadioButton(this);
-        ebpf.setText("eBPF");
-        ebpf.setTextColor(textMain);
-        RadioButton tun = new RadioButton(this);
-        tun.setText("TUN");
-        tun.setTextColor(textMain);
-        modeGroup.addView(ebpf);
-        modeGroup.addView(tun);
-        modeBox.addView(modeGroup);
-        modeBox.addView(tv("切换后自动重启核心。eBPF 与 TUN 不能同时捕获。", 13, textSub, false));
-        inner.addView(modeBox);
+        LinearLayout g1 = groupCard();
+        TextView coreValue = tv("Mihomo", 15, textSub, 0);
+        g1.addView(dropdownRow("核心选择", coreValue, v -> {
+            PopupMenu menu = new PopupMenu(this, v);
+            menu.getMenu().add(0, 1, 0, "Mihomo");
+            menu.setOnMenuItemClickListener(item -> {
+                toast("仅支持 mihomo 内核");
+                return true;
+            });
+            menu.show();
+        }));
+        inner.addView(g1);
+
+        LinearLayout g2 = groupCard();
+        TextView modeValue = tv("tun".equals(mode) ? "TUN" : "eBPF", 15, textSub, 0);
+        g2.addView(dropdownRow("运行模式", modeValue, v -> {
+            PopupMenu menu = new PopupMenu(this, v);
+            menu.getMenu().add(0, 1, 0, "eBPF");
+            menu.getMenu().add(0, 2, 1, "TUN");
+            menu.setOnMenuItemClickListener(item -> {
+                String target = item.getItemId() == 2 ? "tun" : "ebpf";
+                if (target.equals(mode)) return true;
+                io.execute(() -> {
+                    String out = sh("sh " + MODE_SCRIPT + " " + target);
+                    if (out.equals(target)) {
+                        mode = target;
+                        if (running) sh("sh " + SERVICE + " stop; sh " + SERVICE + " start");
+                        toast("已切换到 " + target.toUpperCase(Locale.US) + " 模式");
+                        ui.post(() -> modeValue.setText("tun".equals(mode) ? "TUN" : "eBPF"));
+                    } else {
+                        toast("切换失败: " + out);
+                    }
+                    ui.postDelayed(() -> refreshHome(true), 800);
+                });
+                return true;
+            });
+            menu.show();
+        }));
+        inner.addView(g2);
+
+        TextView hint = tv("切换运行模式后自动重启核心。eBPF 与 TUN 不能同时捕获。",
+                13, textSub, 0);
+        hint.setPadding(dp(4), 0, dp(4), dp(12));
+        inner.addView(hint);
 
         LinearLayout cfgBox = cardBox();
-        cfgBox.addView(tv("当前配置", 16, textMain, true));
-        cfgBox.addView(tv(CONFIG + "\n面板 " + WEBUI, 13, textSub, false));
+        cfgBox.addView(tv("当前配置", 16, textMain, 2));
+        TextView cfgBody = tv(CONFIG + "\n面板 " + WEBUI, 13, textSub, 0);
+        cfgBody.setPadding(0, dp(6), 0, 0);
+        cfgBox.addView(cfgBody);
         inner.addView(cfgBox);
         showSubPage("基础代理配置", scrollPage(inner));
 
         io.execute(() -> {
             String m = sh("sh " + MODE_SCRIPT + " status");
-            ui.post(() -> {
-                if (m.equals("tun")) tun.setChecked(true);
-                else ebpf.setChecked(true);
-                modeGroup.setOnCheckedChangeListener((g, id) -> {
-                    String target = id == tun.getId() ? "tun" : "ebpf";
-                    io.execute(() -> {
-                        String out = sh("sh " + MODE_SCRIPT + " " + target);
-                        if (out.equals(target)) {
-                            mode = target;
-                            if (running) sh("sh " + SERVICE + " stop; sh " + SERVICE + " start");
-                            toast("已切换到 " + target.toUpperCase(Locale.US) + " 模式");
-                        } else {
-                            toast("切换失败: " + out);
-                        }
-                        ui.postDelayed(() -> refreshHome(true), 800);
-                    });
-                });
-            });
+            if (m.equals("tun") || m.equals("ebpf")) mode = m;
+            ui.post(() -> modeValue.setText("tun".equals(mode) ? "TUN" : "eBPF"));
         });
     }
 
     void showThemePage() {
         LinearLayout inner = subInner();
-        LinearLayout box = cardBox();
-        box.addView(tv("主题模式", 16, textMain, true));
-        RadioGroup g = new RadioGroup(this);
+        LinearLayout g = groupCard();
         String[] names = {"跟随系统", "浅色", "深色"};
+        RadioGroup rg = new RadioGroup(this);
         for (int i = 0; i < 3; i++) {
             RadioButton rb = new RadioButton(this);
             rb.setText(names[i]);
+            rb.setTextSize(16);
             rb.setTextColor(textMain);
+            rb.setButtonTintList(ColorStateList.valueOf(accent));
+            rb.setPadding(dp(16), dp(14), dp(16), dp(14));
             rb.setId(i + 100);
             if (prefs.getInt("theme", 0) == i) rb.setChecked(true);
-            g.addView(rb);
+            rg.addView(rb, new LinearLayout.LayoutParams(-1, -2));
+            if (i < 2) rg.addView(menuDivider());
         }
-        g.setOnCheckedChangeListener((group, id) -> {
+        rg.setOnCheckedChangeListener((group, id) -> {
             prefs.edit().putInt("theme", id - 100).apply();
             recreate();
         });
-        box.addView(g);
-        inner.addView(box);
+        g.addView(rg);
+        inner.addView(g);
         showSubPage("主题设置", scrollPage(inner));
     }
 
@@ -1093,7 +1568,7 @@ public class MainActivity extends Activity {
         LinearLayout inner = subInner();
         LinearLayout box = cardBox();
         box.addView(tv("备份模块配置到 Download，或从文件恢复。恢复会覆盖当前配置（自动另存 .bak-app）。",
-                14, textSub, false));
+                14, textSub, 0));
         LinearLayout row = new LinearLayout(this);
         Button backup = btn("备份", true);
         Button restore = btn("恢复", false);
@@ -1115,9 +1590,9 @@ public class MainActivity extends Activity {
     void showAboutPage() {
         LinearLayout inner = subInner();
         LinearLayout box = cardBox();
-        box.addView(tv("sxppya", 20, textMain, true));
+        box.addView(tv("sxppya", 20, textMain, 2));
         TextView body = tv("版本 1.0\neBPF 模块控制 App\n核心: mihomo (liuran001)\n模块目录: " + MODULE_DIR
-                + "\n配置: " + CONFIG, 14, textSub, false);
+                + "\n配置: " + CONFIG, 14, textSub, 0);
         body.setPadding(0, dp(8), 0, dp(8));
         box.addView(body);
         box.addView(rowItem("GitHub 项目", "sxppya/Clash-MIX", v -> {

@@ -48,9 +48,11 @@ jobs:
           profile: pixel_6
           script: |
             adb shell wm size
-            adb install -r BoxProxy.apk || true
+            adb install -r --abi arm64-v8a BoxProxy.apk > install-boxproxy.txt 2>&1 || adb install -r BoxProxy.apk >> install-boxproxy.txt 2>&1 || true
+            adb shell pm list packages | grep -i box >> install-boxproxy.txt || true
+            adb shell cmd package resolve-activity --brief com.boxproxy.box >> install-boxproxy.txt || true
             adb shell pm grant com.boxproxy.box android.permission.POST_NOTIFICATIONS || true
-            adb shell am start -n com.boxproxy.box/.MainActivity || adb shell monkey -p com.boxproxy.box -c android.intent.category.LAUNCHER 1
+            adb shell am start -n com.boxproxy.box/.MainActivity >> install-boxproxy.txt 2>&1 || adb shell monkey -p com.boxproxy.box -c android.intent.category.LAUNCHER 1 >> install-boxproxy.txt 2>&1 || true
             sleep 8
             adb exec-out screencap -p > ref-1-home.png
             adb shell uiautomator dump /sdcard/ref-home.xml && adb pull /sdcard/ref-home.xml ref-home.xml || true
@@ -88,6 +90,8 @@ jobs:
             sleep 3
             adb exec-out screencap -p > shot-basic.png
             adb logcat -d -t 300 > logcat.txt || true
+            adb logcat -d | grep -i -E 'boxproxy|AndroidRuntime|FATAL' > logcat-boxproxy.txt || true
+            cat install-boxproxy.txt
             ls -lh *.png
 
       - uses: actions/upload-artifact@v4
@@ -99,6 +103,8 @@ jobs:
             ref-*.png
             ref-*.xml
             logcat.txt
+            install-boxproxy.txt
+            logcat-boxproxy.txt
 
       - uses: softprops/action-gh-release@v2
         if: always()
@@ -110,3 +116,5 @@ jobs:
             ref-*.png
             ref-*.xml
             logcat.txt
+            install-boxproxy.txt
+            logcat-boxproxy.txt

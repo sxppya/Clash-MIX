@@ -75,7 +75,7 @@ AtDS: &AtDS "^(?!.*(无网|直连|Hijack|广西|广东|北京|陕西)).*$"
 AtQT: &AtQT "^(?!.*(无网|直连|Hijack|dns)).*$"
 AtZJ: &AtZJ "^(?=.*(自建)).*$"
 proxy-providers:
-  BE: { <<: *P, url: '订阅链接1, path: "./proxies/BE.yaml", override: {additional-prefix: "BE"}}
+  BE: { <<: *P, url: '订阅链接1', path: "./proxies/BE.yaml", override: {additional-prefix: "BE"}}
   QT: { <<: *P, url: '订阅链接2', path: "./proxies/QT.yaml", override: {additional-prefix: "QT"}}
 profile: # ← 此函数位置请勿变动！此为模块更新时备份恢复订阅变量范围 ↑
   store-selected: true

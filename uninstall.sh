@@ -15,10 +15,12 @@
     backup_dir="/sdcard/Android/sxppya卸载备份-[$(date +%Y.%m.%d-%H.%M)]"
     mkdir -p "$backup_dir"
 
-    if [ -f "$work_dir/Clash配置.yaml" ]; then
-      cp "$work_dir/Clash配置.yaml" "$backup_dir/Clash配置.yaml" 2>/dev/null
+    if [ -f "$work_dir/config.yaml" ]; then
+      cp "$work_dir/config.yaml" "$backup_dir/config.yaml" 2>/dev/null
+    elif [ -f "$work_dir/Clash配置.yaml" ]; then
+      cp "$work_dir/Clash配置.yaml" "$backup_dir/config.yaml" 2>/dev/null
     elif [ -f "$legacy_dir/Clash配置.yaml" ]; then
-      cp "$legacy_dir/Clash配置.yaml" "$backup_dir/Clash配置.yaml" 2>/dev/null
+      cp "$legacy_dir/Clash配置.yaml" "$backup_dir/config.yaml" 2>/dev/null
     fi
 
     echo "此目录为卸载后配置备份，欢迎下次使用" > "$backup_dir/说明.txt"

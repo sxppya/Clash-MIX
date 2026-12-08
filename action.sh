@@ -1,10 +1,10 @@
 #!/system/bin/sh
 
-Module_dir="/data/adb/modules/Clash"
+Module_dir="/data/adb/modules/sxppya"
 script_path="$Module_dir/Scripts"
-service_script="$script_path/Clash.Service"
-inotify_script="$script_path/Clash.Inotify"
-core_path="$Module_dir/Proxy/Clash.Core"
+service_script="$script_path/sxppya.service"
+inotify_script="$script_path/sxppya.inotify"
+core_path="$Module_dir/Proxy/sxppya.core"
 work_dir="$Module_dir/Proxy"
 config_path="$work_dir/config.yaml"
 
@@ -111,28 +111,28 @@ fi
 sh "$service_script" stop >/dev/null 2>&1
 case "$?" in
     1)
-        echo "🟥Clash内核停止异常，本次不继续启动，请检查模块状态"
+        echo "🟥核心停止异常，本次不继续启动，请检查模块状态"
         exit 1
         ;;
     2)
-        echo "🟨Clash内核当前未运行，直接执行启动"
+        echo "🟨核心当前未运行，直接执行启动"
         sh "$service_script" start >/dev/null 2>&1
         case "$?" in
             0)
-                echo "🟩Clash内核启动成功"
+                echo "🟩核心启动成功"
                 exit 0
                 ;;
             1)
                 if check_clash_config; then
-                    echo "🟥Clash内核启动失败，但配置文件测试正常"
+                    echo "🟥核心启动失败，但配置文件测试正常"
                 else
-                    echo "🟥Clash内核启动失败，配置文件可能存在问题"
+                    echo "🟥核心启动失败，配置文件可能存在问题"
                     echo "$error_log"
                 fi
                 exit 1
                 ;;
             2)
-                echo "🟥尝试启动时检测到Clash内核已在运行，请检查模块状态"
+                echo "🟥尝试启动时检测到核心已在运行，请检查模块状态"
                 exit 1
                 ;;
             *)
@@ -142,25 +142,25 @@ case "$?" in
         esac
         ;;
     0)
-        echo "🟩成功停止Clash内核 1秒后尝试重启"
+        echo "🟩成功停止核心 1秒后尝试重启"
         sleep 1
         sh "$service_script" start >/dev/null 2>&1
         case "$?" in
             0)
-                echo "🟩Clash内核重启成功"
+                echo "🟩核心重启成功"
                 exit 0
                 ;;
             1)
                 if check_clash_config; then
-                    echo "🟥Clash内核重新启动失败，但配置文件测试正常"
+                    echo "🟥核心重新启动失败，但配置文件测试正常"
                 else
-                    echo "🟥Clash内核启动失败，配置文件可能存在问题"
+                    echo "🟥核心启动失败，配置文件可能存在问题"
                     echo "$error_log"
                 fi
                 exit 1
                 ;;
             2)
-                echo "🟥重新启动时检测到Clash内核已在运行，请检查模块状态"
+                echo "🟥重新启动时检测到核心已在运行，请检查模块状态"
                 exit 1
                 ;;
             *)

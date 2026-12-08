@@ -1,7 +1,7 @@
-id=Clash
-name=Clash MIX
+id=sxppya
+name=sxppya
 version=V4.0-ebpf
 versionCode=20261208
 author=GFW Fucker
-description=Clash透明代理[eBPF]   面板: http://127.0.0.1:9090/ui
+description=透明代理[eBPF]   面板: http://127.0.0.1:9090/ui
 updateJson=https://raw.githubusercontent.com/sxppya/Clash-MIX/Clash-MIX-4.0/Update.json

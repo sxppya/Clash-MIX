@@ -54,10 +54,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends Activity {
-    static final String MODULE_DIR = "/data/adb/modules/Clash";
-    static final String SERVICE = MODULE_DIR + "/Scripts/Clash.Service";
-    static final String MODE_SCRIPT = MODULE_DIR + "/Scripts/Clash.Mode";
-    static final String CONFIG = "/sdcard/Android/sxppya/Clash配置.yaml";
+    static final String MODULE_DIR = "/data/adb/modules/sxppya";
+    static final String SERVICE = MODULE_DIR + "/Scripts/sxppya.service";
+    static final String MODE_SCRIPT = MODULE_DIR + "/Scripts/sxppya.mode";
+    static final String CONFIG = "/sdcard/Android/sxppya/config.yaml";
     static final String LOG_FILE = "/sdcard/Android/sxppya/内核日志.txt";
     static final String API = "http://127.0.0.1:9090";
     static final String WEBUI = "http://127.0.0.1:9090/ui";
@@ -472,7 +472,7 @@ public class MainActivity extends Activity {
             if (!run) { lastDown = -1; lastUp = -1; }
             String resInfo = "服务未运行";
             if (run) {
-                String pid = sh("pgrep -f 'Clash.Core -d' | head -n 1");
+                String pid = sh("pgrep -f 'sxppya.core -d' | head -n 1");
                 String rss = pid.isEmpty() ? "" : sh("grep VmRSS /proc/" + pid + "/status");
                 String verName = "";
                 Matcher vm = Pattern.compile("\"version\"\\s*:\\s*\"([^\"]+)\"").matcher(ver);
@@ -745,9 +745,9 @@ public class MainActivity extends Activity {
                     toast("正在下载核心…");
                     String out = sh("cd /data/local/tmp && "
                             + "curl -fL -o core.gz https://github.com/liuran001/mihomo/releases/download/Prerelease-Alpha/mihomo-android-arm64-v8-alpha-smart-574c6db-ebpf.gz && "
-                            + "gzip -dc core.gz > " + MODULE_DIR + "/Proxy/Clash.Core.new && "
-                            + "chmod 755 " + MODULE_DIR + "/Proxy/Clash.Core.new && "
-                            + "mv " + MODULE_DIR + "/Proxy/Clash.Core.new " + MODULE_DIR + "/Proxy/Clash.Core && echo OK");
+                            + "gzip -dc core.gz > " + MODULE_DIR + "/Proxy/sxppya.core.new && "
+                            + "chmod 755 " + MODULE_DIR + "/Proxy/sxppya.core.new && "
+                            + "mv " + MODULE_DIR + "/Proxy/sxppya.core.new " + MODULE_DIR + "/Proxy/sxppya.core && echo OK");
                     if (out.contains("OK")) {
                         sh("sh " + SERVICE + " stop; sh " + SERVICE + " start");
                         toast("核心已更新并重启");
@@ -947,9 +947,9 @@ public class MainActivity extends Activity {
                         toast("不是 ELF 核心文件");
                         return;
                     }
-                    String out = sh("cp " + tmp.getAbsolutePath() + " " + MODULE_DIR + "/Proxy/Clash.Core.new && "
-                            + "chmod 755 " + MODULE_DIR + "/Proxy/Clash.Core.new && "
-                            + "mv " + MODULE_DIR + "/Proxy/Clash.Core.new " + MODULE_DIR + "/Proxy/Clash.Core && echo OK");
+                    String out = sh("cp " + tmp.getAbsolutePath() + " " + MODULE_DIR + "/Proxy/sxppya.core.new && "
+                            + "chmod 755 " + MODULE_DIR + "/Proxy/sxppya.core.new && "
+                            + "mv " + MODULE_DIR + "/Proxy/sxppya.core.new " + MODULE_DIR + "/Proxy/sxppya.core && echo OK");
                     if (out.contains("OK")) {
                         sh("sh " + SERVICE + " stop; sh " + SERVICE + " start");
                         toast("核心已安装并重启");
@@ -1003,7 +1003,7 @@ public class MainActivity extends Activity {
         box.addView(dividerLine());
         box.addView(rowItem("备份与恢复", "备份或恢复模块配置", v -> showBackupPage()));
         box.addView(dividerLine());
-        box.addView(rowItem("关于", "sxppya · Clash MIX eBPF 模块", v -> showAboutPage()));
+        box.addView(rowItem("关于", "sxppya · eBPF 模块", v -> showAboutPage()));
         inner.addView(box);
         return scrollPage(inner);
     }
@@ -1116,7 +1116,7 @@ public class MainActivity extends Activity {
         LinearLayout inner = subInner();
         LinearLayout box = cardBox();
         box.addView(tv("sxppya", 20, textMain, true));
-        TextView body = tv("版本 1.0\nClash MIX eBPF 模块控制 App\n核心: mihomo (liuran001)\n模块目录: " + MODULE_DIR
+        TextView body = tv("版本 1.0\neBPF 模块控制 App\n核心: mihomo (liuran001)\n模块目录: " + MODULE_DIR
                 + "\n配置: " + CONFIG, 14, textSub, false);
         body.setPadding(0, dp(8), 0, dp(8));
         box.addView(body);

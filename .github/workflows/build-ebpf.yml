@@ -1,0 +1,52 @@
+name: Build Clash MIX eBPF module
+
+on:
+  push:
+    branches: [Clash-MIX-4.0]
+    paths:
+      - 'module.prop'
+      - 'customize.sh'
+      - 'service.sh'
+      - 'action.sh'
+      - 'uninstall.sh'
+      - 'Scripts/**'
+      - 'Clash/**'
+      - '.github/workflows/build-ebpf.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Replace core with liuran001 alpha-smart eBPF (android arm64)
+        run: |
+          set -e
+          url="https://github.com/liuran001/mihomo/releases/download/Prerelease-Alpha/mihomo-android-arm64-v8-alpha-smart-574c6db-ebpf.gz"
+          curl -fL "$url" -o /tmp/core.gz
+          echo "17b6b41b08f2255cf31fb442cca3a941f6eab2e78b2b110d2944993ba6035f89  /tmp/core.gz" | sha256sum -c -
+          gzip -dc /tmp/core.gz > Proxy/Clash.Core
+          chmod 755 Proxy/Clash.Core
+          ls -lh Proxy/Clash.Core
+
+      - name: Package module zip
+        run: |
+          set -e
+          zip -r Clash-MIX-ebpf.zip . -x '.git/*' '.github/*' 'Clash-MIX-ebpf.zip' >/dev/null
+          ls -lh Clash-MIX-ebpf.zip
+          unzip -l Clash-MIX-ebpf.zip | head -n 30
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Clash-MIX-ebpf
+          path: Clash-MIX-ebpf.zip
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ebpf
+          name: Clash MIX V4.0-ebpf
+          files: Clash-MIX-ebpf.zip

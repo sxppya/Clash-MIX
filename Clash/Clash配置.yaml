@@ -29,6 +29,31 @@ listeners:
       bypass-port: []
 
 
+# TUN 入站(运行模式切到 tun 时由 App/脚本打开,同时关闭上面的 eBPF local/shared)
+tun:
+  enable: false
+  stack: gvisor
+  device: Meta
+  udp-timeout: 300
+  auto-route: true
+  auto-redirect: false
+  auto-detect-interface: true
+  strict-route: false
+  dns-hijack:
+    - any:53
+    - tcp://any:53
+  exclude-package:
+    - com.samsung.android.messaging
+    - com.samsung.android.app.telephonyui
+    - com.samsung.android.dialer
+    - com.samsung.android.incallui
+    - com.samsung.android.smartcallprovider
+    - com.samsung.android.intellivoiceservice
+    - com.android.settings
+    - com.qti.qcc
+    - com.sec.epdg
+    - com.sec.imsservice
+
 # 模型自动更新
 lgbm-auto-update: true
 lgbm-update-interval: 72

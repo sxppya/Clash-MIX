@@ -125,7 +125,8 @@ chmod 755 "$MODPATH/Proxy/Clash.Core" \
           "$MODPATH/service.sh" \
           "$MODPATH/uninstall.sh" \
           "$MODPATH/Scripts/Clash.Service" \
-          "$MODPATH/Scripts/Clash.Inotify" 2>/dev/null
+          "$MODPATH/Scripts/Clash.Inotify" \
+          "$MODPATH/Scripts/Clash.Mode" 2>/dev/null
 
 ui_print "🟩Clash MIX eBPF 安装完成,重启后生效"
 ui_print "🟩面板: http://127.0.0.1:9090/ui"

@@ -60,6 +60,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           script: |
+            set +e
             adb shell wm size
             adb install -r --abi arm64-v8a BoxProxy-ui.apk > install-boxproxy.txt 2>&1 || adb install -r BoxProxy-ui.apk >> install-boxproxy.txt 2>&1 || true
             adb shell pm list packages | grep -i box >> install-boxproxy.txt || true

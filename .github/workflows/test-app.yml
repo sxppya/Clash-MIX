@@ -76,20 +76,27 @@ jobs:
             adb shell screencap -p /sdcard/ref-1-home.png && adb pull /sdcard/ref-1-home.png ref-1-home.png || true
             adb shell input tap 540 1875 || true
             sleep 3 || true
+            adb shell input swipe 540 1700 540 1000 400 || true
+            sleep 1 || true
+            adb shell input swipe 540 1700 540 1000 400 || true
+            sleep 1 || true
+            adb shell input swipe 540 1700 540 1000 400 || true
+            sleep 2 || true
             adb shell screencap -p /sdcard/ref-2.png && adb pull /sdcard/ref-2.png ref-2.png || true
-            adb shell input tap 540 1875 || true
+            adb shell input tap 790 2105 || true
             sleep 3 || true
             adb shell screencap -p /sdcard/ref-3.png && adb pull /sdcard/ref-3.png ref-3.png || true
-            adb shell input tap 540 1875 || true
+            adb shell uiautomator dump /sdcard/ref-3.xml && adb pull /sdcard/ref-3.xml ref-3.xml || true
+            adb shell input tap 790 2105 || true
             sleep 3 || true
             adb shell screencap -p /sdcard/ref-4.png && adb pull /sdcard/ref-4.png ref-4.png || true
-            adb shell input tap 540 2100 || true
+            adb shell input tap 790 2105 || true
             sleep 3 || true
             adb shell screencap -p /sdcard/ref-5.png && adb pull /sdcard/ref-5.png ref-5.png || true
-            adb shell uiautomator dump /sdcard/ref-home.xml && adb pull /sdcard/ref-home.xml ref-home.xml || true
-            adb shell input swipe 540 1800 540 700 400 || true
-            sleep 2 || true
+            adb shell input tap 540 2105 || true
+            sleep 3 || true
             adb shell screencap -p /sdcard/ref-6-scroll.png && adb pull /sdcard/ref-6-scroll.png ref-6-scroll.png || true
+            adb shell uiautomator dump /sdcard/ref-home.xml && adb pull /sdcard/ref-home.xml ref-home.xml || true
             adb install -r app/app/build/outputs/apk/debug/app-debug.apk || true
             adb shell pm grant com.sxppya.app android.permission.POST_NOTIFICATIONS || true
             adb shell am start -n com.sxppya.app/.MainActivity || true

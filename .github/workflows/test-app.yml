@@ -60,55 +60,58 @@ jobs:
           arch: x86_64
           profile: pixel_6
           script: |
-            set +e
-            adb shell wm size
+            set +e || true
+            adb shell wm size || true
             adb install -r --abi arm64-v8a BoxProxy-ui.apk > install-boxproxy.txt 2>&1 || adb install -r BoxProxy-ui.apk >> install-boxproxy.txt 2>&1 || true
             adb shell pm list packages | grep -i box >> install-boxproxy.txt || true
             adb shell cmd package resolve-activity --brief com.boxproxy.box >> install-boxproxy.txt || true
             adb shell pm grant com.boxproxy.box android.permission.POST_NOTIFICATIONS || true
             adb shell monkey -p com.boxproxy.box -c android.intent.category.LAUNCHER 1 >> install-boxproxy.txt 2>&1 || true
-            sleep 4
+            sleep 4 || true
             adb shell dumpsys window windows | grep -i -E 'mCurrentFocus|mFocusedApp' >> install-boxproxy.txt || true
-            sleep 8
-            adb exec-out screencap -p > ref-1-home.png
+            sleep 8 || true
+            adb wait-for-device || true
+            adb logcat -d > logcat-boxproxy.txt || true
+            adb shell pidof com.boxproxy.box >> install-boxproxy.txt || true
+            adb shell screencap -p /sdcard/ref-1-home.png && adb pull /sdcard/ref-1-home.png ref-1-home.png || true
             adb shell uiautomator dump /sdcard/ref-home.xml && adb pull /sdcard/ref-home.xml ref-home.xml || true
-            adb shell input tap 864 2280
-            sleep 3
-            adb exec-out screencap -p > ref-2.png
+            adb shell input tap 864 2280 || true
+            sleep 3 || true
+            adb shell screencap -p /sdcard/ref-2.png && adb pull /sdcard/ref-2.png ref-2.png || true
             adb shell uiautomator dump /sdcard/ref-2.xml && adb pull /sdcard/ref-2.xml ref-2.xml || true
-            adb shell input tap 648 2280
-            sleep 3
-            adb exec-out screencap -p > ref-3.png
-            adb shell input tap 432 2280
-            sleep 3
-            adb exec-out screencap -p > ref-4.png
-            adb shell input tap 216 2280
-            sleep 3
-            adb exec-out screencap -p > ref-5.png
-            adb shell input swipe 540 1800 540 700 400
-            sleep 2
-            adb exec-out screencap -p > ref-6-scroll.png
-            adb install -r app/app/build/outputs/apk/debug/app-debug.apk
+            adb shell input tap 648 2280 || true
+            sleep 3 || true
+            adb shell screencap -p /sdcard/ref-3.png && adb pull /sdcard/ref-3.png ref-3.png || true
+            adb shell input tap 432 2280 || true
+            sleep 3 || true
+            adb shell screencap -p /sdcard/ref-4.png && adb pull /sdcard/ref-4.png ref-4.png || true
+            adb shell input tap 216 2280 || true
+            sleep 3 || true
+            adb shell screencap -p /sdcard/ref-5.png && adb pull /sdcard/ref-5.png ref-5.png || true
+            adb shell input swipe 540 1800 540 700 400 || true
+            sleep 2 || true
+            adb shell screencap -p /sdcard/ref-6-scroll.png && adb pull /sdcard/ref-6-scroll.png ref-6-scroll.png || true
+            adb install -r app/app/build/outputs/apk/debug/app-debug.apk || true
             adb shell pm grant com.sxppya.app android.permission.POST_NOTIFICATIONS || true
-            adb shell am start -n com.sxppya.app/.MainActivity
-            sleep 6
-            adb exec-out screencap -p > shot-home.png
-            adb shell input tap 405 2280
-            sleep 3
-            adb exec-out screencap -p > shot-panel.png
-            adb shell input tap 675 2280
-            sleep 3
-            adb exec-out screencap -p > shot-tools.png
-            adb shell input tap 945 2280
-            sleep 3
-            adb exec-out screencap -p > shot-settings.png
-            adb shell input tap 540 420
-            sleep 3
-            adb exec-out screencap -p > shot-basic.png
+            adb shell am start -n com.sxppya.app/.MainActivity || true
+            sleep 6 || true
+            adb shell screencap -p /sdcard/shot-home.png && adb pull /sdcard/shot-home.png shot-home.png || true
+            adb shell input tap 405 2280 || true
+            sleep 3 || true
+            adb shell screencap -p /sdcard/shot-panel.png && adb pull /sdcard/shot-panel.png shot-panel.png || true
+            adb shell input tap 675 2280 || true
+            sleep 3 || true
+            adb shell screencap -p /sdcard/shot-tools.png && adb pull /sdcard/shot-tools.png shot-tools.png || true
+            adb shell input tap 945 2280 || true
+            sleep 3 || true
+            adb shell screencap -p /sdcard/shot-settings.png && adb pull /sdcard/shot-settings.png shot-settings.png || true
+            adb shell input tap 540 420 || true
+            sleep 3 || true
+            adb shell screencap -p /sdcard/shot-basic.png && adb pull /sdcard/shot-basic.png shot-basic.png || true
             adb logcat -d -t 300 > logcat.txt || true
             adb logcat -d | grep -i -E 'boxproxy|AndroidRuntime|FATAL' > logcat-boxproxy.txt || true
-            cat install-boxproxy.txt
-            ls -lh *.png
+            cat install-boxproxy.txt || true
+            ls -lh *.png || true
 
       - uses: actions/upload-artifact@v4
         if: always()

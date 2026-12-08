@@ -30,6 +30,9 @@ jobs:
         working-directory: app
         run: gradle assembleDebug --no-daemon
 
+      - name: Download BoxProxy reference APK
+        run: curl -fL -o BoxProxy.apk https://github.com/sxppya/Clash-MIX/releases/download/app-test/BoxProxy.apk
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -44,12 +47,34 @@ jobs:
           arch: x86_64
           profile: pixel_6
           script: |
+            adb shell wm size
+            adb install -r BoxProxy.apk || true
+            adb shell pm grant com.boxproxy.box android.permission.POST_NOTIFICATIONS || true
+            adb shell am start -n com.boxproxy.box/.MainActivity || adb shell monkey -p com.boxproxy.box -c android.intent.category.LAUNCHER 1
+            sleep 8
+            adb exec-out screencap -p > ref-1-home.png
+            adb shell uiautomator dump /sdcard/ref-home.xml && adb pull /sdcard/ref-home.xml ref-home.xml || true
+            adb shell input tap 864 2280
+            sleep 3
+            adb exec-out screencap -p > ref-2.png
+            adb shell uiautomator dump /sdcard/ref-2.xml && adb pull /sdcard/ref-2.xml ref-2.xml || true
+            adb shell input tap 648 2280
+            sleep 3
+            adb exec-out screencap -p > ref-3.png
+            adb shell input tap 432 2280
+            sleep 3
+            adb exec-out screencap -p > ref-4.png
+            adb shell input tap 216 2280
+            sleep 3
+            adb exec-out screencap -p > ref-5.png
+            adb shell input swipe 540 1800 540 700 400
+            sleep 2
+            adb exec-out screencap -p > ref-6-scroll.png
             adb install -r app/app/build/outputs/apk/debug/app-debug.apk
+            adb shell pm grant com.sxppya.app android.permission.POST_NOTIFICATIONS || true
             adb shell am start -n com.sxppya.app/.MainActivity
             sleep 6
             adb exec-out screencap -p > shot-home.png
-            adb shell uiautomator dump /sdcard/ui-home.xml
-            adb pull /sdcard/ui-home.xml ui-home.xml
             adb shell input tap 405 2280
             sleep 3
             adb exec-out screencap -p > shot-panel.png
@@ -62,9 +87,8 @@ jobs:
             adb shell input tap 540 420
             sleep 3
             adb exec-out screencap -p > shot-basic.png
-            adb shell dumpsys activity activities | grep -A2 -i sxppya > activity.txt || true
             adb logcat -d -t 300 > logcat.txt || true
-            ls -lh shot-*.png
+            ls -lh *.png
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -72,8 +96,8 @@ jobs:
           name: app-test-android13
           path: |
             shot-*.png
-            ui-home.xml
-            activity.txt
+            ref-*.png
+            ref-*.xml
             logcat.txt
 
       - uses: softprops/action-gh-release@v2
@@ -83,5 +107,6 @@ jobs:
           name: sxppya app test (Android 13)
           files: |
             shot-*.png
-            ui-home.xml
+            ref-*.png
+            ref-*.xml
             logcat.txt

@@ -7,20 +7,18 @@
       sleep 2
   done
 
-  work_dir="/sdcard/Android/sxppya"
-  legacy_dir="/sdcard/Android/Clash"
+  work_dir="/sdcard/Android/Clash"
+  legacy_dir="/sdcard/Android/sxppya"
 
   # 旧路径残留一并清理(配置优先从新路径备份)
   if [ -d "$work_dir" ] || [ -d "$legacy_dir" ]; then
-    backup_dir="/sdcard/Android/sxppya卸载备份-[$(date +%Y.%m.%d-%H.%M)]"
+    backup_dir="/sdcard/Android/Clash卸载备份-[$(date +%Y.%m.%d-%H.%M)]"
     mkdir -p "$backup_dir"
 
-    if [ -f "$work_dir/config.yaml" ]; then
-      cp "$work_dir/config.yaml" "$backup_dir/config.yaml" 2>/dev/null
-    elif [ -f "$work_dir/Clash配置.yaml" ]; then
-      cp "$work_dir/Clash配置.yaml" "$backup_dir/config.yaml" 2>/dev/null
-    elif [ -f "$legacy_dir/Clash配置.yaml" ]; then
-      cp "$legacy_dir/Clash配置.yaml" "$backup_dir/config.yaml" 2>/dev/null
+    if [ -f "$work_dir/Clash配置.yaml" ]; then
+      cp "$work_dir/Clash配置.yaml" "$backup_dir/Clash配置.yaml" 2>/dev/null
+    elif [ -f "$legacy_dir/config.yaml" ]; then
+      cp "$legacy_dir/config.yaml" "$backup_dir/Clash配置.yaml" 2>/dev/null
     fi
 
     echo "此目录为卸载后配置备份，欢迎下次使用" > "$backup_dir/说明.txt"

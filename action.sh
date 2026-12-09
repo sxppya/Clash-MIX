@@ -1,10 +1,10 @@
 #!/system/bin/sh
 
-Module_dir="/data/adb/modules/sxppya"
+Module_dir="/data/adb/modules/Clash"
 script_path="$Module_dir/Scripts"
-service_script="$script_path/sxppya.service"
-inotify_script="$script_path/sxppya.inotify"
-core_path="$Module_dir/Proxy/sxppya.core"
+service_script="$script_path/Clash.Service"
+inotify_script="$script_path/Clash.Inotify"
+core_path="$Module_dir/Proxy/Clash.Core"
 work_dir="$Module_dir/Proxy"
 config_path="$work_dir/config.yaml"
 

@@ -1,0 +1,56 @@
+#!/system/bin/sh
+# 运行模式切换: ebpf | tun | status
+# 通过开关 listeners.local/shared.enable 与 tun.enable 实现,两者不能同时捕获。
+config="/sdcard/Android/Clash/Clash配置.yaml"
+
+current_mode() {
+  awk '
+    /^listeners:/ { sec="listeners" }
+    /^tun:/ { sec="tun" }
+    /^[a-zA-Z]/ && !/^listeners:/ && !/^tun:/ { sec="" }
+    sec=="listeners" && /^    local:/ { role="local" }
+    sec=="listeners" && /^    shared:/ { role="shared" }
+    sec=="listeners" && role=="local" && /^      enable:/ { local=$2 }
+    sec=="tun" && /^  enable:/ { tun=$2 }
+    END {
+      if (tun=="true") print "tun"
+      else if (local=="true") print "ebpf"
+      else print "unknown"
+    }' "$config" 2>/dev/null
+}
+
+set_mode() {
+  mode="$1"
+  [ -f "$config" ] || { echo "config not found: $config"; return 1; }
+  cp -af "$config" "$config.bak-mode" 2>/dev/null
+  tmp="$config.tmp.$$"
+  awk -v mode="$mode" '
+    /^listeners:/ { sec="listeners" }
+    /^tun:/ { sec="tun" }
+    /^[a-zA-Z]/ && !/^listeners:/ && !/^tun:/ { sec=""; role="" }
+    sec=="listeners" && /^    local:/ { role="local" }
+    sec=="listeners" && /^    shared:/ { role="shared" }
+    sec=="listeners" && (role=="local" || role=="shared") && /^      enable:/ {
+      print "      enable: " (mode=="ebpf" ? "true" : "false"); next
+    }
+    sec=="tun" && /^  enable:/ {
+      print "  enable: " (mode=="tun" ? "true" : "false"); next
+    }
+    { print }
+  ' "$config" > "$tmp" || { rm -f "$tmp"; return 1; }
+  # 校验三个开关都写到了
+  if grep -q '^tun:' "$tmp" && grep -q '^listeners:' "$tmp"; then
+    mv "$tmp" "$config"
+  else
+    rm -f "$tmp"
+    echo "config missing listeners/tun section"
+    return 1
+  fi
+  echo "$(current_mode)"
+}
+
+case "$1" in
+  status) current_mode ;;
+  ebpf|tun) set_mode "$1" ;;
+  *) echo "usage: $0 ebpf|tun|status"; exit 1 ;;
+esac

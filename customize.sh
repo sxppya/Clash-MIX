@@ -36,6 +36,10 @@ if [ -d "$legacy_work" ]; then
     fi
     cp -af "$legacy_work/内核日志.txt" "$sdcard_work/" 2>/dev/null
     cp -af "$legacy_work/旧内核日志备份.txt" "$sdcard_work/" 2>/dev/null
+    # 网络匹配规则是用户数据, 合并旧目录时不能随 rm -rf 丢掉(不覆盖已有)
+    if [ ! -f "$sdcard_work/network-match.rules" ] && [ -f "$legacy_work/network-match.rules" ]; then
+      cp -af "$legacy_work/network-match.rules" "$sdcard_work/" 2>/dev/null
+    fi
     rm -rf "$legacy_work"
     ui_print "🟩已合并并移除旧目录 Android/sxppya"
   fi
@@ -71,6 +75,12 @@ fi
 
 # ---------- 准备 sdcard 目录(保留日志,不整目录删除) ----------
 mkdir -p "$sdcard_work" || fail "无法创建 $sdcard_work"
+
+# 卸载备份里的网络匹配规则一并恢复(已有规则不覆盖; 升级本来就不动 sdcard 里的规则文件)
+if [ -n "$backup_dir" ] && [ -f "$backup_dir/network-match.rules" ] && [ ! -f "$sdcard_work/network-match.rules" ]; then
+  cp -af "$backup_dir/network-match.rules" "$sdcard_work/" 2>/dev/null
+  ui_print "🟩已从卸载备份恢复 network-match.rules"
+fi
 
 # 资料/工具等附带文件随包更新; 配置单独处理
 for item in "$MODPATH/Clash"/*; do
@@ -139,7 +149,8 @@ chmod 755 "$MODPATH/Proxy/Clash.Core" \
           "$MODPATH/uninstall.sh" \
           "$MODPATH/Scripts/Clash.Service" \
           "$MODPATH/Scripts/Clash.Inotify" \
-          "$MODPATH/Scripts/Clash.Mode" 2>/dev/null
+          "$MODPATH/Scripts/Clash.Mode" \
+          "$MODPATH/Scripts/Clash.NetworkMatch" 2>/dev/null
 
 if [ -d /data/adb/modules/sxppya ]; then
   touch /data/adb/modules/sxppya/disable 2>/dev/null

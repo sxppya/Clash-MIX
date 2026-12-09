@@ -1,0 +1,220 @@
+#!/system/bin/sh
+# 网络匹配守护: 轮询 WiFi/蜂窝状态, 按规则文件命中变化执行动作。
+# 规则文件由 App 写入 (/sdcard/Android/Clash/network-match.rules), 本脚本 source 它:
+#   ENABLED=1  RULE_COUNT=2
+#   rule_1_id='g1'
+#   rule_1_match() { [ "$WIFI" = 1 ] && ssid_is 'Home SSID'; }
+#   rule_1_action='stop'    # start|stop|switch_tun|switch_ebpf|run_script
+#   rule_1_target=''        # run_script 时为脚本路径
+# 求值前设置 WIFI(0/1) SSID BSSID CELL(0/1), 提供 ssid_is / bssid_is(不分大小写)。
+# 语义: 只对"新增匹配"的规则执行动作; 首次轮询/规则文件变更后视为变化执行一次。
+# Clash.Service stop 不杀本守护; 规则停用/文件不存在时空转等待, 不退出。
+# 环境变量可覆盖路径(测试用): NM_RULES NM_SERVICE NM_MODE NM_LOG NM_PIDFILE
+#   NM_POLL(秒,默认15) NM_MAX_LOOPS(0=无限) NM_CORE_PATTERN NM_CORE_STATE
+#   NM_DISABLE_FILE
+
+Module_dir="/data/adb/modules/Clash"
+sdcard_dir="/sdcard/Android/Clash"
+
+NM_RULES="${NM_RULES:-$sdcard_dir/network-match.rules}"
+NM_SERVICE="${NM_SERVICE:-$Module_dir/Scripts/Clash.Service}"
+NM_MODE="${NM_MODE:-$Module_dir/Scripts/Clash.Mode}"
+NM_LOG="${NM_LOG:-$sdcard_dir/网络匹配日志.txt}"
+NM_PIDFILE="${NM_PIDFILE:-$Module_dir/NetworkMatch.pid}"
+NM_POLL="${NM_POLL:-15}"
+NM_MAX_LOOPS="${NM_MAX_LOOPS:-0}"
+NM_CORE_PATTERN="${NM_CORE_PATTERN:-Clash[.]Core}"
+NM_DISABLE_FILE="${NM_DISABLE_FILE:-$Module_dir/disable}"
+
+# ---------- 日志(带时间戳, 超 256K 截断保留后半) ----------
+log_msg() {
+    log_dir=$(dirname "$NM_LOG")
+    [ -d "$log_dir" ] || mkdir -p "$log_dir" 2>/dev/null
+    if [ -f "$NM_LOG" ]; then
+        log_size=$(wc -c < "$NM_LOG" 2>/dev/null | tr -d ' ')
+        case "$log_size" in ''|*[!0-9]*) log_size=0 ;; esac
+        if [ "$log_size" -gt 262144 ]; then
+            tail -c 131072 "$NM_LOG" > "$NM_LOG.tmp" 2>/dev/null && mv "$NM_LOG.tmp" "$NM_LOG"
+        fi
+    fi
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >> "$NM_LOG" 2>/dev/null
+}
+
+# ---------- 防重复启动 ----------
+if [ -f "$NM_PIDFILE" ]; then
+    old_pid=$(cat "$NM_PIDFILE" 2>/dev/null)
+    case "$old_pid" in
+        ''|*[!0-9]*) ;;
+        *)
+            if [ "$old_pid" != "$$" ] && kill -0 "$old_pid" 2>/dev/null; then
+                exit 0
+            fi
+            ;;
+    esac
+fi
+pid_dir=$(dirname "$NM_PIDFILE")
+[ -d "$pid_dir" ] || mkdir -p "$pid_dir" 2>/dev/null
+echo $$ > "$NM_PIDFILE" 2>/dev/null
+trap 'rm -f "$NM_PIDFILE"; exit 0' TERM INT
+trap 'rm -f "$NM_PIDFILE"' EXIT
+
+# ---------- 规则求值辅助 ----------
+ssid_is() { [ "$SSID" = "$1" ]; }
+bssid_is() {
+    [ "$(printf '%s' "$BSSID" | tr 'A-F' 'a-f')" = "$(printf '%s' "$1" | tr 'A-F' 'a-f')" ]
+}
+
+# ---------- 网络检测(沿用上一版解析: cmd wifi status, 失败回退 dumpsys) ----------
+# CELL 语义: 仅 WiFi 未连接时才判蜂窝数据连接。
+detect() {
+    WIFI=0; SSID=""; BSSID=""; CELL=0
+    out=$(cmd wifi status 2>/dev/null)
+    case "$out" in *"Wifi is connected"*) WIFI=1 ;; esac
+    SSID=$(printf '%s' "$out" | sed -n 's/.*connected to "\([^"]*\)".*/\1/p' | head -n 1)
+    BSSID=$(printf '%s' "$out" | sed -n 's/.*[Bb][Ss][Ss][Ii][Dd][: ]*\([0-9a-fA-F:]\{17\}\).*/\1/p' | head -n 1)
+    if [ -z "$SSID" ]; then
+        out=$(dumpsys wifi 2>/dev/null | grep -m 1 'mWifiInfo')
+        SSID=$(printf '%s' "$out" | sed -n 's/.* SSID: \([^,]*\).*/\1/p' | sed 's/^"//;s/"$//')
+        BSSID=$(printf '%s' "$out" | sed -n 's/.*BSSID: \([0-9a-fA-F:]\{17\}\).*/\1/p')
+    fi
+    if [ -n "$SSID" ] && [ "$SSID" != "<unknown ssid>" ]; then WIFI=1; fi
+    if [ "$WIFI" = 0 ]; then SSID=""; BSSID=""; fi
+    BSSID=$(printf '%s' "$BSSID" | tr 'A-F' 'a-f')
+    if [ "$WIFI" = 0 ]; then
+        tel=$(dumpsys telephony.registry 2>/dev/null | grep -i -m 1 'mDataConnectionState\|DataConnectionState')
+        case "$tel" in *CONNECTED*|*"=2"*|*": 2"*) CELL=1 ;; esac
+        if [ "$CELL" = 0 ]; then
+            conn=$(dumpsys connectivity 2>/dev/null | grep -i -m 1 'Active default network')
+            case "$conn" in *[Mm]obile*|*CELLULAR*) CELL=1 ;; esac
+        fi
+    fi
+}
+
+# ---------- 动作 ----------
+core_running() {
+    if [ -n "$NM_CORE_STATE" ]; then
+        [ -f "$NM_CORE_STATE" ]
+        return $?
+    fi
+    pgrep -f "$NM_CORE_PATTERN" >/dev/null 2>&1
+}
+
+run_action() {
+    # $1=rule id $2=action $3=target
+    case "$2" in
+        start)
+            if core_running; then
+                log_msg "规则 $1 命中 start: 核心已在运行, 跳过"
+            else
+                log_msg "规则 $1 命中 start: 启动核心"
+                sh "$NM_SERVICE" start >> "$NM_LOG" 2>&1
+            fi
+            ;;
+        stop)
+            log_msg "规则 $1 命中 stop: 停止核心"
+            sh "$NM_SERVICE" stop >> "$NM_LOG" 2>&1
+            ;;
+        switch_tun|switch_ebpf)
+            mode_name=${2#switch_}
+            if core_running; then
+                log_msg "规则 $1 命中 $2: 停核心 -> 切 $mode_name -> 启动"
+                sh "$NM_SERVICE" stop >> "$NM_LOG" 2>&1
+                sh "$NM_MODE" "$mode_name" >> "$NM_LOG" 2>&1
+                sh "$NM_SERVICE" start >> "$NM_LOG" 2>&1
+            else
+                log_msg "规则 $1 命中 $2: 核心未运行, 只切模式 $mode_name"
+                sh "$NM_MODE" "$mode_name" >> "$NM_LOG" 2>&1
+            fi
+            ;;
+        run_script)
+            if [ -n "$3" ] && [ -f "$3" ]; then
+                log_msg "规则 $1 命中 run_script: $3"
+                sh "$3" >> "$NM_LOG" 2>&1
+            else
+                log_msg "规则 $1 命中 run_script: 脚本不存在 [$3], 跳过"
+            fi
+            ;;
+        *)
+            log_msg "规则 $1 未知动作 [$2], 跳过"
+            ;;
+    esac
+}
+
+# ---------- 规则文件加载(mtime+size 变化时重新 source 并重置状态) ----------
+rules_stamp() {
+    stat -c '%Y-%s' "$NM_RULES" 2>/dev/null || stat -f '%m-%z' "$NM_RULES" 2>/dev/null
+}
+
+loaded_stamp=""
+rules_ok=0
+prev_set="__init__"
+
+load_rules() {
+    stamp=$(rules_stamp)
+    if [ "$stamp" = "$loaded_stamp" ]; then
+        return 0
+    fi
+    loaded_stamp="$stamp"
+    prev_set="__init__"
+    ENABLED=0
+    RULE_COUNT=0
+    # 先做语法检查: source 语法错误会让非交互 shell 直接退出
+    if ! sh -n "$NM_RULES" 2>/dev/null; then
+        rules_ok=0
+        log_msg "规则文件语法错误, 本轮不执行: $NM_RULES"
+        return 0
+    fi
+    . "$NM_RULES"
+    rules_ok=1
+    log_msg "规则已加载: ENABLED=${ENABLED:-0} RULE_COUNT=${RULE_COUNT:-0}"
+}
+
+# ---------- 主循环 ----------
+log_msg "网络匹配守护启动 (pid $$, 轮询 ${NM_POLL}s)"
+loops=0
+while true; do
+    loops=$((loops + 1))
+
+    if [ -e "$NM_DISABLE_FILE" ]; then
+        # 模块被禁用时空转, 不与 Inotify 的停核心打架
+        prev_set="__init__"
+    elif [ ! -f "$NM_RULES" ]; then
+        loaded_stamp=""
+        rules_ok=0
+        prev_set="__init__"
+    else
+        load_rules
+        case "${RULE_COUNT:-0}" in ''|*[!0-9]*) RULE_COUNT=0 ;; esac
+        if [ "$rules_ok" = 1 ] && [ "${ENABLED:-0}" = 1 ] && [ "$RULE_COUNT" -gt 0 ]; then
+            detect
+            cur_set=""
+            i=1
+            while [ "$i" -le "$RULE_COUNT" ]; do
+                eval "rid=\$rule_${i}_id"
+                [ -n "$rid" ] || rid="rule_$i"
+                if eval "rule_${i}_match" 2>/dev/null; then
+                    cur_set="$cur_set $rid"
+                    case " $prev_set " in
+                        *" $rid "*) ;;
+                        *)
+                            eval "raction=\$rule_${i}_action"
+                            eval "rtarget=\$rule_${i}_target"
+                            log_msg "网络状态 WIFI=$WIFI SSID=[$SSID] BSSID=[$BSSID] CELL=$CELL, 新增匹配规则 $rid"
+                            run_action "$rid" "$raction" "$rtarget"
+                            ;;
+                    esac
+                fi
+                i=$((i + 1))
+            done
+            prev_set="$cur_set"
+        else
+            prev_set="__init__"
+        fi
+    fi
+
+    if [ "$NM_MAX_LOOPS" -gt 0 ] 2>/dev/null && [ "$loops" -ge "$NM_MAX_LOOPS" ]; then
+        break
+    fi
+    sleep "$NM_POLL"
+done
+log_msg "网络匹配守护退出"

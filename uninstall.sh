@@ -21,6 +21,13 @@
       cp "$legacy_dir/config.yaml" "$backup_dir/Clash配置.yaml" 2>/dev/null
     fi
 
+    # 网络匹配规则与配置同属用户数据, 一并备份(重装时 customize 恢复)
+    if [ -f "$work_dir/network-match.rules" ]; then
+      cp "$work_dir/network-match.rules" "$backup_dir/network-match.rules" 2>/dev/null
+    elif [ -f "$legacy_dir/network-match.rules" ]; then
+      cp "$legacy_dir/network-match.rules" "$backup_dir/network-match.rules" 2>/dev/null
+    fi
+
     echo "此目录为卸载后配置备份，欢迎下次使用" > "$backup_dir/说明.txt"
 
     rm -rf "$work_dir" "$legacy_dir"
